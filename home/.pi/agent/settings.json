@@ -1,5 +1,5 @@
 {
-  "lastChangelogVersion": "1.5.2",
+  "lastChangelogVersion": "1.6.0",
   "theme": "dark",
   "defaultProvider": "openrouter",
   "defaultModel": "deepseek/deepseek-v4.1-flash-1017",
@@ -45,9 +45,10 @@
   },
   "steeringMode": "all",
   "extensionChangelogVersions": {
-    "{\"source\":\"npm:@tintinweb/pi-subagents\",\"scope\":\"user\"}": "0.26.1",
+    "{\"source\":\"npm:@tintinweb/pi-subagents\",\"scope\":\"user\"}": "0.26.2",
     "{\"source\":\"npm:pi-powerline-footer\",\"scope\":\"user\"}": "0.22.0",
     "{\"source\":\"npm:pi-web-access@0.35.0\",\"scope\":\"user\"}": "0.35.0",
-    "{\"source\":\"npm:pi-advisor-flow\",\"scope\":\"user\"}": "0.16.0"
+    "{\"source\":\"npm:pi-advisor-flow\",\"scope\":\"user\"}": "0.17.0",
+    "{\"source\":\"npm:@nicknisi/pi-cloak\",\"scope\":\"user\"}": "0.2.2"
   }
 }
