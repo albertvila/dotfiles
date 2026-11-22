@@ -71,6 +71,15 @@ Before `gh pr create`, find the base branch that shows only your commits ahead (
 
 AWS sessions expire silently, and when they do `direnv`, the repo hooks and the push all fail with messages that never name the cause. Before pushing — or committing in a repo that has an `.envrc` — run `~/.agents/scripts/aws-check`. Exit 1 means the session for that repo's `AWS_PROFILE` is dead: stop and ask the user to run `aws sso login --sso-session lm-global`, then retry. A `DENIED` line instead of `STALE` means the profile's `sso_role_name` in `~/.aws/config` is not a role the user holds, and no login fixes that: report it. Exit 2 means it could not tell: push and report the real error. The same login covers `git push` failing with `AWS credentials: Missing suitable credentials`.
 
+## Specs and Tickets
+
+`/to-spec` and `/to-tickets` write what `mission plan` turns into items with no judgment in between, so every ticket they publish carries:
+
+- `## Acceptance criteria`: each line one a diff can show or fail — a reviewer holds the diff to it, and a line no diff can settle cannot be failed.
+- `## Out of scope`: the ticket's own, or the spec's `## Out of Scope` when the ticket adds nothing.
+- Its blockers as the tracker's native blocking links, not only as prose.
+- A size one worker session can finish: mission neither merges nor splits tickets.
+
 ## Grill Sessions
 
 When running /grill-with-docs or /grilling: interview only. Never implement code, skill, or config edits during the session — capturing CONTEXT.md / ADR docs inline is allowed. When the frontier empties, summarize the settled decisions and hand off to /to-spec or /to-tickets. Never implement directly.
