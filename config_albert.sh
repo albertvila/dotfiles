@@ -16,7 +16,6 @@ declare -a BREW_APPS=(
   pi-coding-agent # AI agent toolkit (https://pi.dev/)
   # parquet-tools # TODO : This is deprecated
   pyenv
-  rtk # CLI proxy that trims LLM token usage, wired into .claude/settings.json
   skills
   supabase # Supabase CLI (https://supabase.com/docs/reference/cli/about)
   tailscale # https://tailscale.com/ used to control opencode from my iphone
