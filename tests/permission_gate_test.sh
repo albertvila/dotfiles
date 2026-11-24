@@ -302,6 +302,8 @@ check("codeHits: DDL in python", codeHits("python3 prod.py", scriptDir).length, 
 check("codeHits: a harmless script", codeHits("python3 harmless.py", scriptDir).length, 0);
 check("codeHits: a missing script is not a hit", codeHits("python3 gone.py", scriptDir).length, 0);
 check("codeHits: inline script fed to an interpreter", codeHits("python3 - <<'EOF'\nimport shutil\nshutil.rmtree('/d')\nEOF", scriptDir).length, 1);
+check("codeHits: grep over a script only reads it", codeHits("grep -n def cleanup.py", scriptDir).length, 0);
+check("codeHits: a script run after && is still scanned", codeHits("cd . && ./reset.sh", scriptDir).length, 1);
 check("codeHits: no script named, nothing read", codeHits("echo hello", scriptDir).length, 0);
 check("codeHits: a commit message naming a script is a mention", codeHits('git commit -m "touch reset.sh"', scriptDir).length, 0);
 check("codeHits: a doc that quotes a script is a mention", codeHits("cat > notes.md <<'EOF'\nsee reset.sh\nEOF", scriptDir).length, 0);

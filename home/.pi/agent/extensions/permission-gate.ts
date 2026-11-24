@@ -167,7 +167,8 @@ export function evaluate(command: string): Decision {
 // Scanned extensions, and the ways a command names a file it runs.
 const SCANNED = /\.(?:py|mjs|cjs|js|ts|sh|bash)$/;
 const RUNS_FILE = /\b(?:python3?|py|node|bun|deno\s+run|bash|sh|zsh|source)\s+(?:-[\w-]+\s+)*([^\s;&|<>]+\.(?:py|mjs|cjs|js|ts|sh|bash))/g;
-const RUNS_PATH = /(?:^|[\s;&|])((?:\.{1,2}\/)?[^\s;&|='"]+\.(?:py|mjs|cjs|js|ts|sh|bash))/g;
+// Command position only: `grep x foo.py` reads foo.py, it does not run it.
+const RUNS_PATH = /(?:^|[;&|]\s*)((?:\.{1,2}\/)?[^\s;&|='"]+\.(?:py|mjs|cjs|js|ts|sh|bash))/g;
 // A call, not a mention: comment lines never run, so they are cut first.
 const CODE_RULES: Array<[RegExp, string]> = [
 	[/\bshutil\.rmtree\s*\(/, "a recursive delete in Python (shutil.rmtree)"],
