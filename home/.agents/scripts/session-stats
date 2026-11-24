@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Cost and waste figures for pi sessions of the last N days (default 30).
+
+Usage: session-stats [days]
+Reads ~/.pi/agent/sessions; prints markdown the monthly workflow review starts from.
+"""
+import collections
+import glob
+import json
+import os
+import re
+import sys
+import time
+
+DAYS = int(sys.argv[1]) if len(sys.argv) > 1 else 30
+ROOT = os.path.expanduser("~/.pi/agent/sessions")
+BIG_CTX = 200_000
+
+
+def messages(path):
+    for line in open(path, errors="ignore"):
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        yield entry
+
+
+def table(title, header, rows):
+    print(f"\n## {title}\n\n| " + " | ".join(header) + " |\n|" + "---|" * len(header))
+    for row in rows:
+        print("| " + " | ".join(str(c) for c in row) + " |")
+
+
+files = [f for f in glob.glob(f"{ROOT}/*/*.jsonl") if time.time() - os.path.getmtime(f) < DAYS * 86400]
+sessions, models = [], collections.defaultdict(lambda: [0, 0.0, 0])
+thinking, results, errors = collections.Counter(), collections.defaultdict(lambda: [0, 0]), collections.Counter()
+skills, first_words = collections.Counter(), collections.Counter()
+reread = [0, 0]
+compactions = 0
+bash_cd_cwd = bash_total = 0
+
+for path in files:
+    cost, turns, peak, cwd = 0.0, 0, 0, ""
+    calls, reads = {}, collections.Counter()
+    for e in messages(path):
+        kind = e.get("type")
+        if kind == "session":
+            cwd = e.get("cwd", "").rstrip("/")
+        elif kind == "thinking_level_change":
+            thinking[e["thinkingLevel"]] += 1
+        elif kind == "compaction":
+            compactions += 1
+        if kind != "message":
+            continue
+        m = e["message"]
+        if m["role"] == "assistant":
+            u = m.get("usage") or {}
+            c = (u.get("cost") or {}).get("total", 0)
+            cost += c
+            turns += 1
+            peak = max(peak, u.get("input", 0) + u.get("cacheRead", 0) + u.get("cacheWrite", 0))
+            row = models[m.get("model")]
+            row[0] += 1
+            row[1] += c
+            row[2] += u.get("output", 0)
+            for b in m["content"]:
+                if b["type"] != "toolCall":
+                    continue
+                calls[b["id"]] = b
+                args = b["arguments"]
+                if b["name"] == "read":
+                    reads[args.get("path")] += 1
+                    skill = re.search(r"/skills/([^/]+)/SKILL\.md", args.get("path") or "")
+                    if skill:
+                        skills[skill.group(1)] += 1
+                if b["name"] == "bash":
+                    cmd = (args.get("command") or "").strip()
+                    bash_total += 1
+                    cd = re.match(r"cd (\S+)\s*&&", cmd)
+                    bash_cd_cwd += bool(cd and cd.group(1).rstrip("/") == cwd)
+                    first_words[cmd.split()[0] if cmd.split() else ""] += 1
+        elif m["role"] == "toolResult":
+            size = len(json.dumps(m.get("content")))
+            row = results[m.get("toolName", "?")]
+            row[0] += 1
+            row[1] += size
+            call = calls.get(m.get("toolCallId"))
+            if call and call["name"] == "read" and reads[call["arguments"].get("path")] > 1:
+                reread[0] += 1
+                reread[1] += size
+            if m.get("isError"):
+                errors[re.sub(r"\s+", " ", json.dumps(m["content"]))[30:110]] += 1
+    sessions.append((cost, os.path.basename(os.path.dirname(path))[-45:], turns, peak))
+
+sessions.sort(reverse=True)
+total = sum(s[0] for s in sessions)
+print(f"# Session stats, last {DAYS} days\n\n{len(sessions)} sessions, ${total:.2f} total.")
+table("Cost by model", ["model", "turns", "$", "output tokens"],
+      [(k, v[0], f"{v[1]:.2f}", v[2]) for k, v in sorted(models.items(), key=lambda x: -x[1][1])])
+table("Costliest sessions", ["$", "project dir", "turns", "peak context tokens"],
+      [(f"{s[0]:.2f}", s[1], s[2], s[3]) for s in sessions[:10]])
+print(f"\nSessions peaking above {BIG_CTX:,} context tokens: {sum(s[3] > BIG_CTX for s in sessions)}; compactions: {compactions}.")
+print("Thinking levels set: " + ", ".join(f"{k} {v}" for k, v in thinking.most_common()))
+table("Tool result size", ["tool", "calls", "chars", "avg"],
+      [(k, v[0], v[1], v[1] // max(v[0], 1)) for k, v in sorted(results.items(), key=lambda x: -x[1][1])[:8]])
+print(f"\nRe-reads of a file already read in the session: {reread[0]} results, {reread[1]:,} chars.")
+print(f"Bash calls starting `cd <session cwd> &&`: {bash_cd_cwd} of {bash_total}.")
+table("Most frequent tool errors", ["count", "message"], [(n, k) for k, n in errors.most_common(8)])
+table("Skills read", ["skill", "reads"], skills.most_common(15))
+table("Bash first words", ["word", "calls"], first_words.most_common(10))
