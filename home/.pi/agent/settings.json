@@ -4,7 +4,10 @@
   "defaultProvider": "openrouter",
   "defaultModel": "deepseek/deepseek-v4.1-flash-1017",
   "defaultProjectTrust": "always",
-  "defaultThinkingLevel": "max",
+  "defaultThinkingLevel": "high",
+  "compaction": {
+    "reserveTokens": 800000
+  },
   "hideThinkingBlock": true,
   "quietStartup": true,
   "customHeader": {
