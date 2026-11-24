@@ -18,7 +18,7 @@
 # a markdown file"): those must stay visible.
 set -eo pipefail
 
-BUDGET="${SKILLS_LISTING_BUDGET:-19640}"
+BUDGET="${SKILLS_LISTING_BUDGET:-12573}"
 
 fail=0
 check() { if eval "$2"; then echo "ok   - $1"; else echo "FAIL - $1"; fail=1; fi; }
