@@ -74,6 +74,16 @@ const decisions = [
   ["BLOCK", "databricks jobs list-runs --job-id 1 && rm -rf /tmp/x"],
   ["BLOCK", "databricks jobs list-runs --job-id 1; rm -rf /tmp/x"],
 
+  // --- A read is still a read behind a `cd` and a pipe ---------------------
+  ["ALLOW", "cd ~/workspace/DEN-databricks && databricks jobs get-run --run-id 1097715422905107 | head -120"],
+  ["ALLOW", "cd /tmp && databricks jobs get-run --run-id 1 | jq -r .state"],
+  ["ALLOW", "databricks jobs list-runs --job-id 1 | grep -c SUCCESS"],
+  ["BLOCK", "cd /tmp && databricks jobs delete --job-id 1 | head -5"],
+  ["BLOCK", "cd /tmp && databricks jobs get-run --run-id 1; rm -rf /tmp/x"],
+  ["BLOCK", "databricks jobs get-run --run-id 1 | sh"],
+  ["BLOCK", "databricks jobs get-run --run-id 1 | grep x > /tmp/out"],
+  ["BLOCK", "cd /tmp && databricks jobs get-run --run-id 1 || true"],
+
   // --- AWS read-only allowlist ---------------------------------------------
   ["ALLOW", "aws cloudwatch describe-alarm-history --alarm-name x --region eu-west-1"],
   ["ALLOW", "aws lambda get-function-configuration --function-name x --region eu-west-1"],

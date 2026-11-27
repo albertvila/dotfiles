@@ -155,10 +155,21 @@ export function runs(command: string): string {
 	return shell.replace(COMMIT_MESSAGE, (_, head) => `${head} -m …`);
 }
 
+// A read behind one `cd` and read-only pipes is still the read the allowlist names.
+const LEADING_CD = /^cd +(?:"[^"]*"|'[^']*'|\S+) *&& +/;
+const PIPE_CONSUMER = /^(head|tail|cat|grep|egrep|wc|sort|uniq|cut|column|jq|tr|nl)\b[^<>`$;&]*$/;
+
+function readOnlyShape(text: string): string {
+	const trimmed = text.trim();
+	const [first, ...rest] = trimmed.replace(LEADING_CD, "").split("|").map((one) => one.trim());
+	if (rest.length === 0) return trimmed.replace(LEADING_CD, "");
+	return first && rest.every((one) => PIPE_CONSUMER.test(one)) ? first : trimmed;
+}
+
 /** Today's deterministic policy: allowlist, then hard deny, then prompt class. No Jev. */
 export function evaluate(command: string): Decision {
 	const text = runs(command);
-	if (allowedPatterns.some((p) => matches(text, p))) return "allow";
+	if (allowedPatterns.some((p) => matches(text, p) || matches(readOnlyShape(text), p))) return "allow";
 	if (autoDenyPatterns.some((p) => matches(text, p))) return "block";
 	if (promptPatterns.some((p) => matches(text, p))) return "prompt";
 	return "allow";
