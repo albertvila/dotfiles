@@ -7,14 +7,15 @@
 # docstring lines against ~700 code lines, so the budget has to cover both forms.
 #
 # The rule itself is in ~/.agents/AGENTS.md. This is the check that holds it: a run of 3+ comment
-# lines, or a docstring over 5. ~/.git-hooks/dispatch runs `--staged` on every commit; the other two
-# forms are for a cleanup pass and for a branch somebody else committed.
+# lines, or a docstring over 5. ~/.git-hooks/dispatch runs `--staged --warn` on every commit; the other
+# two forms are for a cleanup pass and for a branch somebody else committed.
 #
 #   comment-check FILE...        whole files (a cleanup pass)
 #   comment-check --base REF     the lines this branch added since REF
 #   comment-check --staged       the lines staged right now
+#   --warn                       print the findings, exit 0: a commit nobody is watching goes through
 #
-# exit 0 = nothing over budget   1 = findings   2 = usage or git error
+# exit 0 = nothing over budget, or findings under --warn   1 = findings   2 = usage or git error
 #
 # shortcut: `#` and `//` only, and `"""` docstrings that open a def, a class or the file — no
 # `/* */`, no `'''`, no literal handed to a call. Add them when a repo needs them.
@@ -95,16 +96,25 @@ scan() { # scan <path> [lines-file]
       "$DETECT" "$list" "$path"
 }
 
-base=""; staged=0; paths=(); have_paths=0
+base=""; staged=0; warn=0; paths=(); have_paths=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --staged) staged=1; shift ;;
+    --warn) warn=1; shift ;;
     --base) base="${2:-}"; [ -n "$base" ] || { echo "comment-check: --base needs a ref" >&2; exit 2; }; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     -*) echo "comment-check: unknown flag $1" >&2; exit 2 ;;
     *) paths+=("$1"); have_paths=1; shift ;;
   esac
 done
+
+done_() { # done_ <found>
+  if [ "$1" -eq 1 ] && [ "$warn" -eq 1 ]; then
+    printf 'comment-check: --warn, so the commit goes through\n' >&2
+    exit 0
+  fi
+  exit "$1"
+}
 
 if [ "$have_paths" -eq 1 ]; then
   found=0
@@ -113,7 +123,7 @@ if [ "$have_paths" -eq 1 ]; then
     out=$(scan "$p") || continue
     [ -n "$out" ] && { printf '%s\n' "$out"; found=1; }
   done
-  exit "$found"
+  done_ "$found"
 fi
 
 if [ "$staged" -eq 1 ] && [ -z "$base" ]; then range=(--cached)
@@ -142,4 +152,4 @@ while IFS= read -r path; do
   [ -n "$out" ] && { printf '%s\n' "$out"; found=1; }
 done < <(cut -f1 <<<"$added" | sort -u)
 
-exit "$found"
+done_ "$found"

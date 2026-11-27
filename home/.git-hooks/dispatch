@@ -5,23 +5,21 @@
 #
 # Two jobs. First, the comment budget: one line for the constraint the code cannot change, the rest
 # in the ADR or the PR body (~/.agents/AGENTS.md holds the rule). It judges only the staged lines,
-# so a repo's backlog cannot fail a commit. Second, it hands the hook on to Launchmetrics' own hooks
-# — this path replaced theirs, and `lm` still owns commit messages and the pre-push PR test.
+# so a repo's backlog cannot fail a commit, and it warns rather than refuses (the block below says
+# why). Second, it hands the hook on to Launchmetrics' own hooks — this path replaced theirs, and `lm`
+# still owns commit messages and the pre-push PR test.
 set -uo pipefail
 
 hook="${0##*/}"
 lm_hooks=$(git config --file "$HOME/.gitconfig-lm" --get core.hooksPath 2>/dev/null || true)
 
+# A warning, never a gate: an unattended run commits on its own, and a hook that refuses it teaches
+# --no-verify, which is the state this replaced. The budget is enforced in the repos that own a gate
+# for it (DEN-tachyon's `make check-comments`, mission's `verify.sh`).
 if [ "$hook" = pre-commit ]; then
   checker="$HOME/.agents/scripts/comment-check"
   if [ ! -x "$checker" ]; then checker=$(command -v comment-check) || checker=""; fi
-  if [ -n "$checker" ] && ! out=$("$checker" --staged); then
-    printf '%s\n' "$out" >&2
-    printf '\ncomment-check: the reasoning goes to the ADR or the PR body\n' >&2
-    exit 1
-  fi
-  # A decision already written elsewhere is a warning, not a gate: which copy dies is a person's
-  # call, and blocking a commit on it would teach everyone to pass --no-verify.
+  [ -n "$checker" ] && "$checker" --staged --warn >&2
   dupe="$HOME/.agents/scripts/comment-dupe"
   [ -x "$dupe" ] && "$dupe" --staged --warn >&2
 fi

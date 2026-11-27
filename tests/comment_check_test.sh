@@ -86,8 +86,18 @@ git add . && git commit -qm four
 check "--base catches the branch's own essay" \
   "! bash '$CHECK' --base HEAD~1 >/dev/null"
 
+# 5. --warn reports and does not block: the global hook runs it on every commit, so a finding has
+# to leave the exit code alone.
+out=$(bash "$CHECK" --warn "$WORK/three.py" 2>&1) && code=0 || code=$?
+check "--warn reports a finding and exits 0" \
+  "[ $code -eq 0 ] && printf '%s\n' \"\$out\" | grep -q 'three.py:2: 3 comment lines'"
+check "--warn says the commit goes through" "printf '%s\n' \"\$out\" | grep -q 'commit goes through'"
+check "--warn on a clean file prints nothing" \
+  "[ -z \"\$(bash '$CHECK' --warn '$WORK/two.py' 2>&1)\" ]"
+
 # 6. A usage error is an error, not a pass — a typo must not read as clean.
 check "--help says how to run it" "bash '$CHECK' --help | grep -q -- --base"
+check "--help names --warn" "bash '$CHECK' --help | grep -q -- --warn"
 check "a missing file exits 2" "! bash '$CHECK' nope.py >/dev/null 2>&1"
 check "an unknown flag exits 2" "! bash '$CHECK' --nope >/dev/null 2>&1"
 

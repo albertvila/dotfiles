@@ -43,17 +43,20 @@ new_repo() { # new_repo <dir>
 
 hook() { (cd "$1" && HOME="$FAKE_HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" bash "$HOOKS/$2" "${@:3}"); }
 
-# 1. The budget, on a repo of any kind.
+# 1. The budget warns and never refuses: an unattended run commits on its own, and a hook that
+# blocks it teaches --no-verify.
 new_repo "$WORK/personal/proj"
 printf 'def f():\n    # One.\n    # Two.\n    # Three.\n    return 1\n' > a.py
 git add a.py
-hook "$WORK/personal/proj" pre-commit >/dev/null 2>&1 && code=0 || code=$?
-check "a three-line staged block is refused" "[ $code -eq 1 ]"
+out=$(hook "$WORK/personal/proj" pre-commit 2>&1) && code=0 || code=$?
+check "a three-line staged block does not block the commit" "[ $code -eq 0 ]"
+check "it says where the prose belongs" "printf '%s\n' \"\$out\" | grep -q 'comment-check' && printf '%s\n' \"\$out\" | grep -q 'ADR or the PR body'"
 
 printf 'def f():\n    # `_` is a character in these codes, so the search escapes it.\n    return 1\n' > a.py
 git add a.py
-hook "$WORK/personal/proj" pre-commit >/dev/null 2>&1 && code=0 || code=$?
+out=$(hook "$WORK/personal/proj" pre-commit 2>&1) && code=0 || code=$?
 check "a one-line staged block passes" "[ $code -eq 0 ]"
+check "a clean budget says nothing" "[ -z \"\$out\" ]"
 
 # 1b. A decision the repo already states is a warning on the way in, never a refusal: blocking a
 # commit on prose a person has to adjudicate teaches everyone to pass --no-verify.
