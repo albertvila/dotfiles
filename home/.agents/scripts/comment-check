@@ -46,7 +46,7 @@ FNR==NR { add[$1]=1; next }
   c = full
   if (full && l ~ /^[[:space:]]*(#+|\/\/+)[-=*#_ ]*$/) c=0
   trailing = ""
-  if (!skip && !full && (l ~ /[[:space:]][[:space:]]#[^!]/ || l ~ /[^:][[:space:]]\/\/[^\/]/)) {
+  if (!skip && !full && (l ~ /[[:space:]][[:space:]]#[[:space:]]/ || l ~ /[^:][[:space:]]\/\/[^\/]/)) {
     trailing = l
     sub(/^.*[[:space:]][[:space:]]#+[[:space:]]?/, "", trailing)
     sub(/^.*[^:][[:space:]]\/\/+[[:space:]]?/, "", trailing)
