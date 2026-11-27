@@ -30,17 +30,22 @@ Import PySpark functions by name (`from pyspark.sql.functions import col, when`)
 
 ## Comments
 
-- A comment survives one question: without it, would a careful change go wrong? Otherwise, deleted.
-- It answers by naming a constraint the code cannot — the vendor that guesses its own unit, the data's shape — one line, two when the quirk needs an example; docstrings spend the same budget.
-- The code says what it does: a comment restating it, the test, or the line just written fails it.
-- A decision is not a comment: the choice and what it beat go to the repo's decision record (ADR, `CONTEXT.md`), the reasoning to the PR body. A citation rides on a fact, `# frozen until restored (ADR 0008)`.
-- A workaround is a fix you skipped: rename or extract it until the comment is unnecessary.
-- State it once, where it is computed: eleven copies are eleven places to go stale.
-- A test comment names the trap its name cannot; one the code has moved past dies with it.
+Delete by default. A comment survives only as one of:
+
+- a licence header, a tool directive (`# noqa`, `# type: ignore[rules]`, `// prettier-ignore`), or an ADR/ticket number with no argument: `# ADR 0005`.
+- one line naming a fact the code cannot show, owned outside this repo: the vendor's unit, the platform's header, the library's quirk, the data's shape.
+- one line of public API contract — the string a consumer reads (an OpenAPI description, an exported type). Not an internal helper's docblock.
+
+Everything else is meat, and those three are what you may *write*, not what you may *keep*: when unsure, delete. No past tense (`used to`, `would otherwise`), no `because`, no `deliberately`, no `so that` — that is reasoning, and reasoning goes to the PR body. An ADR reference replaces the argument; it never licenses one.
+
+A docstring gets the same budget: one line, or it is a public contract.
+A constraint only prose can carry — "must never be set on a deployed target", "do not remove" — is a guard you owe: add the check, then delete the comment. Out of scope: report it, and the comment reads `# unenforced: <the check that would replace me>`.
+Every file you touch, delete the comments that fail this, and count them: `comments deleted: N` in the reply. Never add a comment to a file you did not otherwise change.
 
 ## This machine
 
 - macOS ships BSD tools: bytes and whitespace are `sed -n l` or `od -c`; `cat -A` and `sed ,+N` ranges are GNU and fail here.
+- The interactive shell is **fish**, not bash or zsh: fish's own functions (`awslogin`, anything in `~/.config/fish/conf.d`) need `fish -c '<command>'`, and a snippet for the operator to paste is fish syntax (`set -lx`, `command | string match`, no `$'…'`), not bash.
 - Checkouts: `~/personal_workspace/*` are personal, `~/workspace/*` work — look there before guessing a path.
 - The shell already starts in the project directory: `cd` only to reach another checkout.
 
@@ -74,7 +79,7 @@ Before `gh pr create`, find the base branch that shows only your commits ahead (
 
 ### AWS Credentials / Git Push
 
-AWS sessions expire silently, and `direnv`, the repo hooks and the push then fail without naming the cause. Before pushing — or committing in a repo with an `.envrc` — run `~/.agents/scripts/aws-check`. Exit 1 (`STALE` or `DENIED`): stop and relay its message to the user. Exit 2: push and report the real error. A `git push` failing with `AWS credentials: Missing suitable credentials` is the same dead session.
+AWS sessions expire silently, and `direnv`, the repo hooks and the push then fail without naming the cause. Before pushing — or committing in a repo with an `.envrc` — run `~/.agents/scripts/aws-check`. Exit 1 (`STALE` or `DENIED`): run `fish -c awslogin` (a fish function, not on bash's or zsh's path), then `aws-check` again; if it still exits 1, stop and relay its message to the user. Exit 2: push and report the real error. A `git push` failing with `AWS credentials: Missing suitable credentials` is the same dead session.
 
 ## Specs and Tickets
 
