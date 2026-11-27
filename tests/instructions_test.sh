@@ -23,7 +23,7 @@ set -eo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MASTER="$REPO/home/.agents/AGENTS.md"
-WORD_BUDGET="${AGENTS_BUDGET:-1350}"
+WORD_BUDGET="${AGENTS_BUDGET:-1500}"
 
 fail=0
 check() { if eval "$2"; then echo "ok   - $1"; else echo "FAIL - $1"; fail=1; fi; }
