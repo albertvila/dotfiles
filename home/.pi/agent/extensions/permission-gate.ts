@@ -166,7 +166,8 @@ export function evaluate(command: string): Decision {
 
 // Scanned extensions, and the ways a command names a file it runs.
 const SCANNED = /\.(?:py|mjs|cjs|js|ts|sh|bash)$/;
-const RUNS_FILE = /\b(?:python3?|py|node|bun|deno\s+run|bash|sh|zsh|source)\s+(?:-[\w-]+\s+)*([^\s;&|<>]+\.(?:py|mjs|cjs|js|ts|sh|bash))/g;
+// The interpreter, never the tail of a path: in `grep x a.py b.py`, `a.py`'s extension is not the `py` command.
+const RUNS_FILE = /(?<![.\w/-])(?:python3?|py|node|bun|deno\s+run|bash|sh|zsh|source)\s+(?:-[\w-]+\s+)*([^\s;&|<>]+\.(?:py|mjs|cjs|js|ts|sh|bash))/g;
 // Command position only: `grep x foo.py` reads foo.py, it does not run it.
 const RUNS_PATH = /(?:^|[;&|]\s*)((?:\.{1,2}\/)?[^\s;&|='"]+\.(?:py|mjs|cjs|js|ts|sh|bash))/g;
 // A call, not a mention: comment lines never run, so they are cut first.
