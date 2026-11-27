@@ -5,6 +5,7 @@
   "defaultModel": "deepseek/deepseek-v4.1-flash-1017",
   "defaultProjectTrust": "always",
   "defaultThinkingLevel": "high",
+  "httpIdleTimeoutMs": 180000,
   "compaction": {
     "reserveTokens": 800000
   },
