@@ -16,7 +16,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 cd "$WORK"
-git init -q -b main && git config user.email t@t && git config user.name t
+git init -q -b main && git config user.email t@t && git config user.name t && git config commit.gpgsign false
 
 # 1. The same decision in two files is one decision too many.
 cat > a.py <<'PY'

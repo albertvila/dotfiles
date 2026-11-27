@@ -14,6 +14,7 @@ const PASSIVE = [
 	/^journalctl\b.*\s(-f|--follow)\b/,
 	/^stern\b/,
 	/^bb\s+thread\s+wait\b/,
+	/^mission\s+run\b/,
 ];
 const PREFIX = /^(?:\w+=\S*\s+|(?:sudo|env|command|time|nohup|nice|do|then|else)\s+)+/;
 const HEREDOC = /<<-?\s*['"]?(\w+)['"]?[^\n]*\n[\s\S]*?\n\s*\1[ \t]*(?=\n|$)/g;

@@ -352,7 +352,7 @@ writeFileSync(
 const projectCtx = { hasUI: false, cwd: projectDir };
 const repoAllowCalls = calls;
 const gitIn = (...args) =>
-  execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", "-C", projectDir, ...args], { stdio: "ignore" });
+  execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "-C", projectDir, ...args], { stdio: "ignore" });
 check(
   "untracked repo rules are ignored",
   (await invoke("databricks bundle run --target prod", projectCtx))?.block,

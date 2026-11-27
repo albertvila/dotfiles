@@ -1,0 +1,97 @@
+#!/usr/bin/env node
+// Usage: slow-calls [days]. Markdown report of bash calls over the slow-call-retro threshold in pi and bb sessions.
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const extension = join(dirname(realpathSync(process.argv[1])), "../../.pi/agent/extensions/slow-call-retro.ts");
+const { isPassive, SLOW_CALL_MS } = await import(pathToFileURL(extension).href);
+
+const DAYS = Number(process.argv[2] ?? 7);
+const since = Date.now() - DAYS * 86_400_000;
+const roots = [join(homedir(), ".pi/agent/sessions"), join(homedir(), ".bb/plugins/provider-pi/bridge-data/sessions")];
+
+const files = roots.flatMap((root) => {
+	try {
+		return readdirSync(root, { recursive: true })
+			.filter((f) => f.endsWith(".jsonl"))
+			.map((f) => join(root, f))
+			.filter((f) => statSync(f).mtimeMs >= since);
+	} catch {
+		return [];
+	}
+});
+
+const slow = [];
+const retros = [];
+for (const file of files) {
+	let project = "?";
+	let retro;
+	let sessionRetro = false;
+	const commands = new Map();
+	const calls = [];
+	for (const line of readFileSync(file, "utf8").split("\n")) {
+		let entry;
+		try {
+			entry = JSON.parse(line);
+		} catch {
+			continue;
+		}
+		if (entry.type === "session") project = basename(entry.cwd ?? "?");
+		if (entry.type === "custom_message" && entry.customType === "slow-call-retro" && Date.parse(entry.timestamp) >= since) {
+			retro = { project, file: basename(file), reply: "" };
+			retros.push(retro);
+			sessionRetro = true;
+		}
+		const m = entry.type === "message" ? entry.message : undefined;
+		if (m?.role === "assistant") {
+			for (const block of m.content ?? []) {
+				if (block.type === "toolCall" && block.name === "bash") commands.set(block.id, block.arguments?.command ?? "");
+			}
+			const text = (m.content ?? []).filter((b) => b.type === "text").map((b) => b.text).join(" ").trim();
+			if (retro && !retro.reply && text) retro.reply = text;
+		}
+		if (m?.role === "toolResult" && commands.has(m.toolCallId) && m.durationMs >= SLOW_CALL_MS && Date.parse(entry.timestamp) >= since) {
+			const command = commands.get(m.toolCallId);
+			if (!isPassive(command)) calls.push({ project, command, durationMs: m.durationMs, file: basename(file) });
+		}
+	}
+	for (const call of calls) slow.push({ ...call, retro: sessionRetro });
+}
+
+const minutes = (ms) => (ms / 60_000).toFixed(1);
+const oneLine = (s, n) => {
+	const flat = s.replace(/\s+/g, " ").replaceAll("|", "\\|").trim();
+	return flat.length > n ? `${flat.slice(0, n)}…` : flat;
+};
+
+console.log(`# Slow calls, last ${DAYS} days\n`);
+if (slow.length === 0 && retros.length === 0) {
+	console.log(`No bash call ran ${minutes(SLOW_CALL_MS)}+ minutes in ${files.length} sessions.`);
+	process.exit(0);
+}
+const hours = slow.reduce((sum, c) => sum + c.durationMs, 0) / 3_600_000;
+console.log(`${slow.length} bash calls of ${minutes(SLOW_CALL_MS)}+ min (${hours.toFixed(2)} h) across ${files.length} sessions; ${retros.length} retros fired.\n`);
+
+const byProject = new Map();
+for (const c of slow) {
+	const row = byProject.get(c.project) ?? { calls: 0, ms: 0 };
+	row.calls += 1;
+	row.ms += c.durationMs;
+	byProject.set(c.project, row);
+}
+console.log("## By project\n\n| project | calls | hours |\n|---|---|---|");
+for (const [project, row] of [...byProject].sort((a, b) => b[1].ms - a[1].ms)) {
+	console.log(`| ${project} | ${row.calls} | ${(row.ms / 3_600_000).toFixed(2)} |`);
+}
+
+console.log("\n## Slowest calls\n\n| min | project | command | retro in session | session |\n|---|---|---|---|---|");
+for (const c of slow.sort((a, b) => b.durationMs - a.durationMs).slice(0, 15)) {
+	console.log(`| ${minutes(c.durationMs)} | ${c.project} | \`${oneLine(c.command, 120)}\` | ${c.retro ? "yes" : "no"} | ${c.file} |`);
+}
+
+if (retros.length > 0) {
+	console.log("\n## Retro answers\n");
+	for (const r of retros) console.log(`- ${r.project} (${r.file}): ${oneLine(r.reply || "(no reply)", 300)}`);
+}

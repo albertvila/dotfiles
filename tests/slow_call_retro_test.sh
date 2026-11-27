@@ -32,6 +32,7 @@ const passive = [
   "bb thread wait thr_abc",
   "while ! test -f done; do sleep 30; done",
   "cd repo && nohup sleep 5",
+  "cd /tmp/wt/mission && RUNDIR=/tmp/run mission run /tmp/run 2>&1",
 ];
 for (const command of passive) check(`passive: ${command}`, isPassive(command), true);
 
@@ -42,6 +43,7 @@ const active = [
   "cat <<'EOF2' > notes.md\nsleep 600\nEOF2\nmake test",
   "grep -r watch .",
   "timeout 900 make check-spark",
+  "mission land /tmp/run",
 ];
 for (const command of active) check(`active: ${command}`, isPassive(command), false);
 
