@@ -25,7 +25,7 @@ Import PySpark functions by name (`from pyspark.sql.functions import col, when`)
 - State the assumptions you made in the reply; ask only when an ambiguity changes the outcome.
 - Broken windows: lint errors, test failures, and flakiness get fixed on sight, even when unrelated to the current task. That means fixing what is broken, not restyling or refactoring working code next to your change.
 - Corrected twice on the same mistake → run `/retro`. One correction is a fix, two is a class.
-- Before adding code for an unlikely or hypothetical race condition or security edge case, tell me what would go wrong, how likely it is and what complexity it adds, in words a 10-year-old could understand. Then wait for my OK.
+- Before adding code for a hypothetical race or security edge case, explain simply what breaks, how likely it is, and what complexity it adds; wait for OK.
 - End any turn that reports on long-running or delegated work with a short status: **Goal**, **Done**, **Next**, **Needs you** (or "nothing").
 
 ## Comments
@@ -58,12 +58,11 @@ Every file you touch, delete the comments that fail this, and count them: `comme
 
 ### History — Never Rewrite Pushed Commits
 
-A pushed commit is shared state: someone may have branched from it, reviewed it, or linked it. Amending or rebasing it rewrites history that others may already hold.
+A pushed commit is shared state: amending or rebasing rewrites history others may already hold.
 
-- Commit a fix on top: a new commit is the default, even when it would be tidier folded into the previous one.
-- Reach for history rewriting only when it is the only way: a secret committed and not yet public, a commit that must not be on a protected branch, or a branch nobody else has.
-- Even then, ask first, naming the commits and why a new commit won't do. Never `--force` past a rejected push.
-- `--force-with-lease`, never bare `--force`, and only after that yes.
+- Default to a new fix commit on top, even when folding would be tidier.
+- Rewrite history only as a last resort: an unpublic secret, a forbidden commit on a protected branch, or an unshared branch.
+- Even then, ask first (name the commits and why) and use `--force-with-lease`, never bare `--force` or forcing past a rejected push.
 
 ### Commit Messages — Conventional Commits
 
@@ -79,7 +78,7 @@ Before `gh pr create`, find the base branch that shows only your commits ahead (
 
 ### AWS Credentials / Git Push
 
-AWS sessions expire silently, and `direnv`, the repo hooks and the push then fail without naming the cause. Before pushing — or committing in a repo with an `.envrc` — run `~/.agents/scripts/aws-check`. Exit 1 (`STALE` or `DENIED`): run `fish -c awslogin` (a fish function, not on bash's or zsh's path), then `aws-check` again; if it still exits 1, stop and relay its message to the user. Exit 2: push and report the real error. A `git push` failing with `AWS credentials: Missing suitable credentials` is the same dead session.
+AWS sessions expire silently, breaking `direnv`, hooks, and pushes without naming why. Before pushing (or committing with `.envrc`), run `~/.agents/scripts/aws-check`. Exit 1 (`STALE`/`DENIED`): run `fish -c awslogin` (fish function), then re-check; if still 1, stop and relay its message. Exit 2: push and report the real error. `Missing suitable credentials` is the same expired session.
 
 ## Specs and Tickets
 
@@ -89,6 +88,7 @@ AWS sessions expire silently, and `direnv`, the repo hooks and the push then fai
 - `## Out of scope`: the ticket's own, or the spec's `## Out of Scope` when the ticket adds nothing.
 - Its blockers as the tracker's native blocking links, not only as prose.
 - A size one worker session can finish: mission neither merges nor splits tickets.
+- `complexity:high` label: untagged by default; propose during `/to-tickets` quiz or `/triage` recommendation and apply on publish only for subtle invariants, concurrency/state transitions, high-risk refactors, or novel architecture (reasoning difficulty, not `risk:high` blast radius).
 
 ## Grill Sessions
 
