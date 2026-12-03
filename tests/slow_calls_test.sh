@@ -15,7 +15,7 @@ result() { printf '{"type":"message","timestamp":"%s","message":{"role":"toolRes
 
 {
   printf '{"type":"session","cwd":"/w/thr_a-1/DEN-tachyon"}\n'
-  call c1 "make check-spark"; result c1 420000
+  call c1 "make check-spark"; result c1 660000
   call c2 "gh run watch 9"; result c2 900000
   call c3 "pytest -q"; result c3 10000
   printf '{"type":"custom_message","customType":"slow-call-retro","timestamp":"%s","content":"x"}\n' "$now"
@@ -36,16 +36,16 @@ check() {
 refute() {
   if printf '%s\n' "$out" | grep -qF -- "$2"; then echo "FAIL - $1: found $2"; failed=1; else echo "ok   - $1"; fi
 }
-check "counts slow non-passive calls from pi and bb sessions" "2 bash calls of 5.0+ min"
+check "counts slow non-passive calls from pi and bb sessions" "2 bash calls of 10.0+ min"
 check "counts the retro" "1 retros fired"
-check "groups by project" "| DEN-tachyon | 1 | 0.12 |"
-check "marks the call whose session ran a retro" "| 7.0 | DEN-tachyon | \`make check-spark\` | yes |"
+check "groups by project" "| DEN-tachyon | 1 | 0.18 |"
+check "marks the call whose session ran a retro" "| 11.0 | DEN-tachyon | \`make check-spark\` | yes |"
 check "marks the call whose session did not" "| 10.0 | mission | \`python3 -m unittest tests.test_gate\` | no |"
-check "quotes the retro answer" "Spark start-up dominates"
+check "quotes the text after the note" "Spark start-up dominates"
 refute "skips a passive wait" "gh run watch"
 refute "skips a short call" "pytest -q"
 
 rm "$sessions/pi_one.jsonl" "$HOME/.pi/agent/sessions/--x--/two.jsonl"
 out=$("$REPO/home/.agents/scripts/slow-calls" 7)
-check "says so when the week is clean" "No bash call ran 5.0+ minutes"
+check "says so when the week is clean" "No bash call ran 10.0+ minutes"
 exit "$failed"

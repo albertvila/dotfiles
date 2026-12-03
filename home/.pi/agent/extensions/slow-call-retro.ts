@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-export const SLOW_CALL_MS = 300_000;
+export const SLOW_CALL_MS = 600_000;
 
 export type Call = { command: string; durationMs: number };
 
@@ -38,7 +38,7 @@ const shown = (command: string) => (command.length > 200 ? `${command.slice(0, 2
 export function retroPrompt(slow: Call[]): string {
 	const list = slow.slice(0, 3).map((c) => `- ${minutes(c.durationMs)}: \`${shown(c.command)}\``).join("\n");
 	return [
-		`Slow call retro: ${slow.length} command(s) in this turn ran ${minutes(SLOW_CALL_MS)} or longer.`,
+		`Slow call retro: ${slow.length} command(s) in the finished turn ran ${minutes(SLOW_CALL_MS)} or longer.`,
 		list,
 		"Slowness is a bug: diagnose it instead of waiting it out. Name why the worst one was slow.",
 		"If the slow default path is in code this task touches, fix it and say what changed. If it lives elsewhere, record a follow-up instead of fixing it here.",
@@ -77,7 +77,6 @@ export default function (pi: ExtensionAPI) {
 		fired = true;
 		return {
 			entries: [...event.entries, { type: "custom_message", customType: "slow-call-retro", content: retroPrompt(slow), display: true }],
-			continue: true,
 		};
 	});
 }

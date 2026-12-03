@@ -5,7 +5,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RETRO_FILE="$REPO/home/.pi/agent/extensions/slow-call-retro.ts"
 export RETRO_FILE
 
-grep -q "SLOW_CALL_MS = 300_000" "$RETRO_FILE"
+grep -q "SLOW_CALL_MS = 600_000" "$RETRO_FILE"
 
 node --input-type=module <<'EOF'
 import { pathToFileURL } from "node:url";
@@ -64,21 +64,22 @@ const session = () => {
 
 let s = session();
 await s.start();
-await s.call("bash", "make test", 301_000);
+await s.call("bash", "make test", 601_000);
 let result = await s.settle();
-check("a 5-minute bash call continues the run", result?.continue, true);
+check("a 10-minute bash call does not force another answer", result?.continue ?? false, false);
 check("earlier proposed entries are kept", result?.entries[0]?.customType, "earlier");
+check("the note is displayed", result?.entries[1]?.display, true);
 check("the retro names the command", result?.entries[1]?.content.includes("`make test`"), true);
 check("a second settle in the same run does not fire again", await s.settle(), undefined);
 
 await s.start();
-await s.call("bash", "pytest", 400_000);
-check("the next human run fires again", (await s.settle())?.continue, true);
+await s.call("bash", "pytest", 700_000);
+check("the next human run fires again", (await s.settle())?.entries.length, 2);
 
 s = session();
 await s.start();
-await s.call("bash", "make test", 299_000);
-check("a call under 5 minutes does not fire", await s.settle(), undefined);
+await s.call("bash", "make test", 599_000);
+check("a call under 10 minutes does not fire", await s.settle(), undefined);
 
 s = session();
 await s.start();

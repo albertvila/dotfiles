@@ -92,6 +92,6 @@ for (const c of slow.sort((a, b) => b.durationMs - a.durationMs).slice(0, 15)) {
 }
 
 if (retros.length > 0) {
-	console.log("\n## Retro answers\n");
+	console.log("\n## Text after the note\n");
 	for (const r of retros) console.log(`- ${r.project} (${r.file}): ${oneLine(r.reply || "(no reply)", 300)}`);
 }
