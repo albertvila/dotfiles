@@ -9,7 +9,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHECK="$REPO/home/.agents/scripts/aws-check"
 
 fail=0
-check() { if eval "$2"; then echo "ok   - $1"; else echo "FAIL - $1"; fail=1; fi; }
+check() { set +o pipefail; if eval "$2"; then echo "ok   - $1"; else echo "FAIL - $1"; fail=1; fi; set -o pipefail; }
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
