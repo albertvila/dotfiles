@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # comment-check decides one thing per block: is this prose over budget, or a why
-# the code cannot say? Both directions are pinned here, because a check that fires
-# on a two-line vendor quirk teaches you to ignore it, and one that misses a
-# six-line essay is the reason the check exists. The last two cases are the ones
-# that matter most: a diff may only judge the lines it added.
+# the code cannot say? One line of prose passes and a second fails, so both directions
+# are pinned here — a check that misses a six-line essay is the reason it exists, and
+# one that fires on a licence header teaches you to ignore it. The last two cases are
+# the ones that matter most: a diff may only judge the lines it added.
 set -eo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -15,9 +15,11 @@ check() { if eval "$2"; then echo "ok   - $1"; else echo "FAIL - $1"; fail=1; fi
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
-# 1. A two-line why passes: the budget is one line, two when the quirk needs one.
+# 1. One line of why passes; a second line is the paragraph the rule forbids.
+printf 'def f():\n    # icontains, not ilike: `_` is a character in these codes.\n    return 1\n' > "$WORK/one.py"
+check "a one-line comment passes" "bash '$CHECK' '$WORK/one.py' >/dev/null"
 printf 'def f():\n    # icontains, not ilike: `_` is a character in these codes.\n    # A search for READY_ must not match everything after it.\n    return 1\n' > "$WORK/two.py"
-check "a two-line comment passes" "bash '$CHECK' '$WORK/two.py' >/dev/null"
+check "a two-line comment fails" "! bash '$CHECK' '$WORK/two.py' >/dev/null"
 
 # 2. A six-line essay fails, and the message names where the prose belongs.
 printf 'def f():\n    # One.\n    # Two.\n    # Three.\n    return 1\n' > "$WORK/three.py"
@@ -31,7 +33,7 @@ printf 'def f():\n    \"\"\"One sentence about what this returns.\"\"\"\n    ret
 check "a one-line docstring passes" "bash '$CHECK' '$WORK/short_doc.py' >/dev/null"
 printf 'def f():\n    """A store over the synced copy.\n\n    ADR 0005: reads come from a copy, saves stay in Delta. Nothing here writes Postgres,\n    and nothing here takes a lock: a copy is not the master, and a stale read is safe\n    by the token, which is why no read has to be rechecked against Delta either.\n    """\n    return 1\n' > "$WORK/long_doc.py"
 out=$(bash "$CHECK" "$WORK/long_doc.py" 2>&1) && code=0 || code=$?
-check "a six-line docstring fails" "[ $code -eq 1 ] && printf '%s\n' \"\$out\" | grep -q '6-line docstring over the 5 allowed'"
+check "a six-line docstring fails" "[ $code -eq 1 ] && printf '%s\n' \"\$out\" | grep -q '6-line docstring over the 1 allowed'"
 
 # A multi-line SQL literal is not a docstring: the warehouse keeps its statements in f-strings.
 printf 'def merge():\n    return f"""MERGE INTO t AS t\nUSING (SELECT 1) AS s\nON t.a = s.a\nWHEN MATCHED THEN UPDATE SET\n  t.value = :value,\n  t.status = :status,\n  t.audit.by = :by\n"""\n' > "$WORK/sql_literal.py"
@@ -48,9 +50,14 @@ check "a 90-character trailing comment fails" \
 printf 'x = "a#b"\ny = "https://example.com/a//b"\n' > "$WORK/url.py"
 check "a # or // inside a string is not a comment" "bash '$CHECK' '$WORK/url.py' >/dev/null"
 
-# 4. Exempt blocks: a licence header, notebook cells, tool directives, dividers.
-printf '# Copyright 2026 Launchmetrics\n# SPDX-License-Identifier: MIT\n# Licensed under the Apache License\n\n# MAGIC | code table | the DataOps group, the Product group, and the\n# MAGIC | and the Tachyon taxonomy editor, which writes them through the\n# MAGIC | warehouse. This is documentation of the notebook, not a comment.\n\n# ---------------------------------------------------------------------------\n\ndef f():\n    return 1\n' > "$WORK/exempt.py"
-check "headers, MAGIC cells and dividers pass" "bash '$CHECK' '$WORK/exempt.py' >/dev/null"
+# 4. Exempt blocks: a licence header, tool directives, dividers. A notebook's `# MAGIC` markdown
+# cell is prose, and only its directives are markers.
+printf '# Copyright 2026 Launchmetrics\n# SPDX-License-Identifier: MIT\n# Licensed under the Apache License\n\n# ---------------------------------------------------------------------------\n\ndef f():\n    return 1\n' > "$WORK/exempt.py"
+check "headers and dividers pass" "bash '$CHECK' '$WORK/exempt.py' >/dev/null"
+printf '# MAGIC %%md\n\nx = 1\n' > "$WORK/magic_directive.py"
+check "a MAGIC directive is not prose" "bash '$CHECK' '$WORK/magic_directive.py' >/dev/null"
+printf 'x = 1\n# MAGIC %%md\n# MAGIC | code table | the DataOps group, and the\n# MAGIC | Tachyon taxonomy editor.\n' > "$WORK/magic_cell.py"
+check "a MAGIC markdown cell is prose" "! bash '$CHECK' '$WORK/magic_cell.py' >/dev/null"
 
 # git hands GIT_DIR to hook scripts, so a temp repo created here would otherwise
 # write into the caller's index. Every GIT_* variable is dropped first.
@@ -93,7 +100,7 @@ check "--warn reports a finding and exits 0" \
   "[ $code -eq 0 ] && printf '%s\n' \"\$out\" | grep -q 'three.py:2: 3 comment lines'"
 check "--warn says the commit goes through" "printf '%s\n' \"\$out\" | grep -q 'commit goes through'"
 check "--warn on a clean file prints nothing" \
-  "[ -z \"\$(bash '$CHECK' --warn '$WORK/two.py' 2>&1)\" ]"
+  "[ -z \"\$(bash '$CHECK' --warn '$WORK/one.py' 2>&1)\" ]"
 
 # 6. A usage error is an error, not a pass — a typo must not read as clean.
 check "--help says how to run it" "bash '$CHECK' --help | grep -q -- --base"
