@@ -6,8 +6,8 @@
 # way they are. Two PRs measured it: DEN-tachyon #51 added 103 `#` lines and 443
 # docstring lines against ~700 code lines, so the budget has to cover both forms.
 #
-# The rule itself is in ~/.agents/AGENTS.md. This is the check that holds it: a run of 3+ comment
-# lines, or a docstring over 5. ~/.git-hooks/dispatch runs `--staged --warn` on every commit; the other
+# The rule itself is in ~/.agents/AGENTS.md. This is the check that holds it: a run of 2+ comment
+# lines, or a docstring over 1. ~/.git-hooks/dispatch runs `--staged --warn` on every commit; the other
 # two forms are for a cleanup pass and for a branch somebody else committed.
 #
 #   comment-check FILE...        whole files (a cleanup pass)
@@ -21,8 +21,8 @@
 # `/* */`, no `'''`, no literal handed to a call. Add them when a repo needs them.
 set -uo pipefail
 
-COMMENT_MAX=2   # a run of this many lines is fine; one more is a paragraph
-DOC_MAX=5       # a summary and a two-line why: the shape the rule allows
+COMMENT_MAX=1   # a run of this many lines is fine; one more is a paragraph
+DOC_MAX=1       # one line saying what it does; the why goes to the ADR or the PR body
 TRAIL_MAX=80    # a clause after the code is a label; past this it is a paragraph on one line
 
 usage() {
@@ -36,13 +36,15 @@ read -r -d '' DETECT <<'AWK'
 FNR==NR { add[$1]=1; next }
 {
   n=FNR; l=$0
-  # A comment line, minus the ones that are not prose: headers, tool directives,
-  # notebook cells, and banner dividers made of nothing but punctuation.
+  # A comment line, minus the ones that are not prose: headers, tool directives, notebook
+  # markers, and banner dividers made of nothing but punctuation. A notebook's `# MAGIC`
+  # markdown cell is prose; only its directives are markers.
   # A comment line starts with its marker. A comment *after* the code is judged on its own length:
   # three `HERE = ROOT  # the checkout` labels are a table, not a paragraph, while one 90-character
   # sentence after a statement is the paragraph this exists to catch.
-  skip  = l ~ /(copyright|Copyright|SPDX-License-Identifier|Licensed under|noqa|type: ignore|fmt:|pylint:|eslint-|@ts-|MAGIC)/
-  full  = (l ~ /^[[:space:]]*(#[^!]|\/\/[^\/])/) && !skip
+  skip  = l ~ /(copyright|Copyright|SPDX-License-Identifier|Licensed under|noqa|type: ignore|fmt:|pylint:|eslint-|@ts-)/
+  marker = l ~ /^[[:space:]]*#[[:space:]]*(Databricks notebook source|COMMAND --|DBTITLE|MAGIC[[:space:]]*%)/
+  full  = (l ~ /^[[:space:]]*(#[^!]|\/\/[^\/])/) && !skip && !marker
   c = full
   if (full && l ~ /^[[:space:]]*(#+|\/\/+)[-=*#_ ]*$/) c=0
   trailing = ""
@@ -136,7 +138,7 @@ else
 fi
 
 # file<TAB>line for every added line, from a zero-context diff.
-added=$(git diff --unified=0 "${range[@]}" -- '*.py' '*.ts' '*.js' '*.sh' 2>/dev/null |
+added=$(git diff --unified=0 "${range[@]}" -- '*.py' '*.ts' '*.tsx' '*.mjs' '*.js' '*.sh' '*.yml' '*.yaml' 'Makefile' 2>/dev/null |
   awk '/^\+\+\+ /{ f=substr($0,7); sub(/^b\//,"",f); next }
        /^@@ /{ match($0,/\+[0-9]+/); ln=substr($0,RSTART+1,RLENGTH-1)+0; next }
        /^\+/ && !/^\+\+\+/ { print f "\t" ln; ln++ }')
