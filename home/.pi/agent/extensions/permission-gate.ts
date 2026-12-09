@@ -49,7 +49,7 @@ import { parseEnv } from "node:util";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 type Decision = "allow" | "block" | "prompt";
-type Pattern = { pattern: string; regex?: boolean; flags?: string; description: string; enabled: boolean };
+type Pattern = { pattern: string; regex?: boolean; flags?: string; description: string; enabled: boolean; remedy?: string };
 
 // Jev middle-band tuning. Threshold, timeout, and alias live here and nowhere else.
 const JEV_PASS_AT = 0.9;
@@ -71,6 +71,12 @@ const allowedPatterns: Pattern[] = [
 		pattern: "^(DATABRICKS_[A-Z_]+=\\S* +)*databricks +[a-z0-9_.-]+ +(list|get|ls|cat|status|validate|logs)[a-z0-9.-]*( +[^;&|`$<>()\\n\\r]+)* *$",
 		regex: true,
 		description: "Read-only Databricks ops (list/get/ls/cat/status/validate/logs)",
+		enabled: true,
+	},
+	{
+		pattern: "^(DATABRICKS_[A-Z_]+=\\S* +)*databricks +(--version|version|auth +profiles|current-user +me)( +[^;&|`$<>()\\n\\r]+)* *$",
+		regex: true,
+		description: "Databricks identity probes (--version, auth profiles, current-user me)",
 		enabled: true,
 	},
 	{
@@ -98,15 +104,38 @@ const allowedPatterns: Pattern[] = [
 // Always blocked without prompting: any aws/databricks command outside the
 // allowlist. This is the only hard deny Jev may be offered.
 const catchAllDenyPatterns: Pattern[] = [
-	{ pattern: "(^|&&|\\|\\||;) *(AWS_[A-Z_]+=\\S* +)*aws\\b", regex: true, description: "AWS outside read-only allowlist", enabled: true },
-	{ pattern: "(^|&&|\\|\\||;) *(DATABRICKS_[A-Z_]+=\\S* +)*databricks\\b", regex: true, description: "Databricks outside read-only allowlist", enabled: true },
+	{
+		pattern: "(^|&&|\\|\\||;) *(AWS_[A-Z_]+=\\S* +)*aws\\b",
+		regex: true,
+		description: "AWS outside read-only allowlist",
+		enabled: true,
+		remedy: "allowed: `aws <service> list|get|describe|ls|filter…` with plain arguments (no quotes holding ( ) $ ` < >), piped only to head/tail/grep/jq/wc; for anything else ask the user to run it",
+	},
+	{
+		pattern: "(^|&&|\\|\\||;) *(DATABRICKS_[A-Z_]+=\\S* +)*databricks\\b",
+		regex: true,
+		description: "Databricks outside read-only allowlist",
+		enabled: true,
+		remedy: "allowed: `databricks <group> list|get|ls|cat|status|validate|logs…`, `--version`, `auth profiles`, `current-user me`, and `dbsql` for SQL, piped only to head/tail/grep/jq/wc, no `>` file redirect; for anything else ask the user to run it",
+	},
 ];
+
+// A trailing `/` makes rm follow a symlink out of the temp dir.
+// shortcut: text only, so `/tmp/link/sub` through a symlinked dir still passes; add a realpath check if agents start symlinking out of /tmp.
+const TEMP_PATH = "(?:/private)?(?:/tmp|/var/folders)/(?![^\\s;&|)]*\\.\\.)[^\\s;&|)*?~$`'\"]*[^\\s;&|)*?~$`'\"/]";
 
 // Destructive hard denials. Unoverridable, and never offered to Jev.
 const destructiveDenyPatterns: Pattern[] = [
-	{ pattern: "rm -rf", description: "Recursive force delete", enabled: true },
+	{
+		pattern: `\\brm\\s+-rf\\b(?!(?:\\s+${TEMP_PATH})+(?:\\s+2>/dev/null)?\\s*(?:$|[;&|)\\n]))`,
+		regex: true,
+		flags: "i",
+		description: "Recursive force delete",
+		enabled: true,
+		remedy: "allowed only on absolute, unquoted, glob-free paths under /tmp/, /private/tmp/ or /var/folders/ (e.g. `rm -rf /tmp/scratch`, not `cd /tmp && rm -rf scratch`); for anything else ask the user",
+	},
 	{ pattern: "diskutil", description: "Disk utility operation", enabled: true },
-	{ pattern: "git reset --hard", description: "Discards uncommitted changes", enabled: true },
+	{ pattern: "git reset --hard", description: "Discards uncommitted changes", enabled: true, remedy: "use `git stash` or `git restore <path>`, or ask the user" },
 	{ pattern: "mkfs", description: "Filesystem format", enabled: true },
 	{ pattern: "npm publish", description: "Publishes npm package", enabled: true },
 	{ pattern: "terraform apply", description: "Applies infra changes", enabled: true },
@@ -158,19 +187,25 @@ export function runs(command: string): string {
 // A read behind one `cd` and read-only pipes is still the read the allowlist names.
 const LEADING_CD = /^cd +(?:"[^"]*"|'[^']*'|\S+) *&& +/;
 const PIPE_CONSUMER = /^(head|tail|cat|grep|egrep|wc|sort|uniq|cut|column|jq|tr|nl)\b[^<>`$;&]*$/;
+const STDERR_REDIRECT = / *2>(?:&1|\/dev\/null)(?=[\s|]|$)/g;
 
 function readOnlyShape(text: string): string {
-	const trimmed = text.trim();
+	const trimmed = text.trim().replace(STDERR_REDIRECT, "");
 	const [first, ...rest] = trimmed.replace(LEADING_CD, "").split("|").map((one) => one.trim());
 	if (rest.length === 0) return trimmed.replace(LEADING_CD, "");
 	return first && rest.every((one) => PIPE_CONSUMER.test(one)) ? first : trimmed;
 }
 
+const isAllowedRead = (text: string) => allowedPatterns.some((p) => matches(text, p) || matches(readOnlyShape(text), p));
+const CHAIN_LINK = /&&|\|\||;|\n/;
+const catchAllHit = (text: string) =>
+	text.split(CHAIN_LINK).some((link) => catchAllDenyPatterns.some((p) => matches(link, p)) && !isAllowedRead(link));
+
 /** Today's deterministic policy: allowlist, then hard deny, then prompt class. No Jev. */
 export function evaluate(command: string): Decision {
 	const text = runs(command);
-	if (allowedPatterns.some((p) => matches(text, p) || matches(readOnlyShape(text), p))) return "allow";
-	if (autoDenyPatterns.some((p) => matches(text, p))) return "block";
+	if (isAllowedRead(text)) return "allow";
+	if (destructiveDenyPatterns.some((p) => matches(text, p)) || catchAllHit(text)) return "block";
 	if (promptPatterns.some((p) => matches(text, p))) return "prompt";
 	return "allow";
 }
@@ -178,7 +213,9 @@ export function evaluate(command: string): Decision {
 // Scanned extensions, and the ways a command names a file it runs.
 const SCANNED = /\.(?:py|mjs|cjs|js|ts|sh|bash)$/;
 // The interpreter, never the tail of a path: in `grep x a.py b.py`, `a.py`'s extension is not the `py` command.
-const RUNS_FILE = /(?<![.\w/-])(?:python3?|py|node|bun|deno\s+run|bash|sh|zsh|source)\s+(?:-[\w-]+\s+)*([^\s;&|<>]+\.(?:py|mjs|cjs|js|ts|sh|bash))/g;
+const RUNS_FILE = /(?<![.\w/-])(?:python3?|py|node|bun|deno\s+run|bash|sh|zsh|source)\s+((?:-[\w-]+\s+)*)([^\s;&|<>]+\.(?:py|mjs|cjs|js|ts|sh|bash))/g;
+// `bash -n` / `sh -n` parses the script and runs none of it.
+const SYNTAX_ONLY = /(^|\s)-n\s/;
 // Command position only: `grep x foo.py` reads foo.py, it does not run it.
 const RUNS_PATH = /(?:^|[;&|]\s*)((?:\.{1,2}\/)?[^\s;&|='"]+\.(?:py|mjs|cjs|js|ts|sh|bash))/g;
 // A call, not a mention: comment lines never run, so they are cut first.
@@ -219,7 +256,7 @@ export function codeHits(command: string, cwd: string): string[] {
 		if (/\b(python3?|py|node|bun|deno\s+run|bash|sh|zsh)\b/.test(head)) scan(body);
 	}
 	const paths = new Set<string>();
-	for (const m of shell.matchAll(RUNS_FILE)) paths.add(m[1]);
+	for (const m of shell.matchAll(RUNS_FILE)) if (!SYNTAX_ONLY.test(` ${m[1]}`)) paths.add(m[2]);
 	for (const m of shell.matchAll(RUNS_PATH)) if (SCANNED.test(m[1])) paths.add(m[1]);
 	for (const path of paths) {
 		const clean = path.replace(/"/g, "").replace(/^\/([a-zA-Z])\//, (_, d) => `${d.toUpperCase()}:/`);
@@ -419,8 +456,9 @@ export default function (pi: ExtensionAPI) {
 					return { block: true, reason: "Blocked by Jev: not a read with no side effects" };
 				}
 			}
-			const description = autoDenyPatterns.find((p) => matches(text, p))?.description ?? "command denied";
-			return { block: true, reason: `Blocked: ${description}` };
+			const hit = destructiveDenyPatterns.find((p) => matches(text, p)) ?? catchAllDenyPatterns.find((p) => matches(text, p));
+			const reason = `Blocked: ${hit?.description ?? "command denied"}`;
+			return { block: true, reason: hit?.remedy ? `${reason} — ${hit.remedy}` : reason };
 		}
 
 		if (!ctx.hasUI) {

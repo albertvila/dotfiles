@@ -71,18 +71,18 @@ const decisions = [
   ["BLOCK", "databricks secrets put --scope x --key y"],
   ["BLOCK", "databricks api post /api/2.1/jobs/run-now"],
   ["BLOCK", 'databricks sql execute --query "select * from x where a = \'$foo\'"'],
-  ["BLOCK", "databricks jobs list-runs --job-id 1 && rm -rf /tmp/x"],
-  ["BLOCK", "databricks jobs list-runs --job-id 1; rm -rf /tmp/x"],
+  ["BLOCK", "databricks jobs list-runs --job-id 1 && rm -rf ~/x"],
+  ["BLOCK", "databricks jobs list-runs --job-id 1; rm -rf ~/x"],
 
   // --- A read is still a read behind a `cd` and a pipe ---------------------
   ["ALLOW", "cd ~/workspace/DEN-databricks && databricks jobs get-run --run-id 1097715422905107 | head -120"],
   ["ALLOW", "cd /tmp && databricks jobs get-run --run-id 1 | jq -r .state"],
   ["ALLOW", "databricks jobs list-runs --job-id 1 | grep -c SUCCESS"],
   ["BLOCK", "cd /tmp && databricks jobs delete --job-id 1 | head -5"],
-  ["BLOCK", "cd /tmp && databricks jobs get-run --run-id 1; rm -rf /tmp/x"],
+  ["BLOCK", "cd /tmp && databricks jobs get-run --run-id 1; rm -rf ~/x"],
   ["BLOCK", "databricks jobs get-run --run-id 1 | sh"],
   ["BLOCK", "databricks jobs get-run --run-id 1 | grep x > /tmp/out"],
-  ["BLOCK", "cd /tmp && databricks jobs get-run --run-id 1 || true"],
+  ["ALLOW", "cd /tmp && databricks jobs get-run --run-id 1 || true"],
 
   // --- AWS read-only allowlist ---------------------------------------------
   ["ALLOW", "aws cloudwatch describe-alarm-history --alarm-name x --region eu-west-1"],
@@ -95,20 +95,54 @@ const decisions = [
   ["BLOCK", "aws lambda delete-function --function-name x"],
   ["BLOCK", "aws logs delete-log-group --log-group-name /aws/lambda/x"],
   ["BLOCK", "aws ec2 terminate-instances --instance-ids i-123"],
-  ["BLOCK", "aws logs filter-log-events --log-group-name x && rm -rf /tmp/x"],
+  ["BLOCK", "aws logs filter-log-events --log-group-name x && rm -rf ~/x"],
   ["BLOCK", "aws sts assume-role --role-arn arn:aws:iam::1:role/x"],
 
   // --- Destructive hard denials and prompt-class commands ------------------
-  ["BLOCK", "rm -rf /tmp/x"],
+  ["BLOCK", "rm -rf ~/x"],
   ["BLOCK", "git reset --hard"],
   ["BLOCK", "terraform destroy"],
-  ["BLOCK", "sudo rm -rf /tmp/x"],
+  ["BLOCK", "sudo rm -rf ~/x"],
   ["PROMPT", "sudo aws s3 ls s3://bucket"],
   ["PROMPT", "chmod 777 /tmp/x"],
   ["PROMPT", "chown albert 777 /tmp/x"],
 
   // --- Case-shifted destructive and prompt payloads execute the same --------
-  ["BLOCK", "RM -RF /tmp/x"],
+  ["BLOCK", "RM -RF ~/x"],
+
+  // --- A recursive delete of a temp dir is scratch cleanup ------------------
+  ["ALLOW", "rm -rf /tmp/x"],
+  ["ALLOW", "rm -rf /tmp/abl/ref1 /tmp/abl/base1 && mkdir -p /tmp/abl/ref1"],
+  ["ALLOW", "rm -rf /tmp/deslop-src 2>/dev/null; git clone -q https://x/y /tmp/deslop-src"],
+  ["ALLOW", "rm -rf /private/var/folders/_x/abc/T/mission-validate-1"],
+  ["ALLOW", "RM -RF /tmp/x"],
+  ["BLOCK", "rm -rf /tmp"],
+  ["BLOCK", "rm -rf /tmp/"],
+  ["BLOCK", "rm -rf /tmp/*"],
+  ["BLOCK", "rm -rf /tmp/../Users/albert.vila"],
+  ["BLOCK", "rm -rf /tmp/x ~/y"],
+  ["BLOCK", "rm -rf /tmp/x; rm -rf ~/y"],
+  ["BLOCK", 'rm -rf "$TMPDIR"/x'],
+  ["BLOCK", "rm -rf /tmp/$X"],
+  ["BLOCK", "cd /tmp && rm -rf x"],
+  ["BLOCK", "rm -rf /tmpfoo"],
+  ["BLOCK", "rm -rf /tmp/link/"],
+
+  // --- A read in a chain is still a read: each link is asked -----------------
+  ["ALLOW", "which databricks; databricks auth profiles 2>&1 | head -20"],
+  ["ALLOW", 'databricks auth profiles 2>&1; echo "exit=$?"'],
+  ["ALLOW", "cd /tmp && databricks auth profiles 2>&1 | head -20; databricks --version 2>&1|head -2"],
+  ["ALLOW", "databricks current-user me --profile staging 2>&1 | head -8"],
+  ["ALLOW", "sleep 420; databricks jobs list-runs --job-id 1 --limit 2 -p staging"],
+  ["ALLOW", "aws sts get-caller-identity --profile shared-staging 2>&1 | tail -3"],
+  ["ALLOW", "cd ~/x && AWS_PROFILE=s aws ecs describe-task-definition --task-definition m --region eu-west-1"],
+  ["BLOCK", "databricks auth profiles; databricks jobs delete --job-id 1"],
+  ["BLOCK", "databricks auth token --profile staging"],
+  ["BLOCK", 'databricks sql execute --query "select 1; drop table t"'],
+  ["BLOCK", "databricks jobs list > /tmp/out.json"],
+  ["BLOCK", "databricks jobs list 2>/tmp/err"],
+  ["BLOCK", "databricks auth profiles | tee ~/profiles"],
+  ["BLOCK", "which databricks; databricks auth profiles | tee ~/profiles"],
   ["BLOCK", "TERRAFORM DESTROY -auto-approve"],
   ["BLOCK", "NPM PUBLISH"],
   ["BLOCK", "DISKUTIL eraseDisk"],
@@ -130,9 +164,9 @@ const mentionedOnly = [
   ["ALLOW", 'git commit -m "docs: explain why we never rm -rf prod"'],
   ["ALLOW", "git commit -F - <<'EOF'\nfix: guard\n\nWe removed the old rm -rf path.\nEOF"],
   ["ALLOW", "cat > notes.md <<'EOF'\nlater: gh repo delete me/old\nEOF"],
-  ["BLOCK", 'bash -c "rm -rf /tmp/x"'],
+  ["BLOCK", 'bash -c "rm -rf ~/x"'],
   ["BLOCK", "sh -c 'git reset --hard'"],
-  ["BLOCK", "git commit -m 'x' && rm -rf /tmp/x"],
+  ["BLOCK", "git commit -m 'x' && rm -rf ~/x"],
 ];
 for (const [expected, cmd] of mentionedOnly) check(`${expected}  mentioned: ${JSON.stringify(cmd)}`, evaluate(cmd).toUpperCase(), expected);
 
@@ -176,8 +210,8 @@ const eligible = [
   [false, "aws sts assume-role --role-arn arn:aws:iam::1:role/x"],
   [false, 'databricks sql execute --query "select * from x where a = \'$foo\'"'],
   [false, 'databricks --profile x sql execute --query "select * from t where a = \'$foo\'"'],
-  [false, "databricks jobs list-runs --job-id 1 && rm -rf /tmp/x"],
-  [false, "rm -rf /tmp/x"],
+  [false, "databricks jobs list-runs --job-id 1 && rm -rf ~/x"],
+  [false, "rm -rf ~/x"],
   [false, "git reset --hard"],
   [false, "sudo aws s3 ls s3://bucket"],
   [false, "chmod 777 /tmp/x"],
@@ -271,7 +305,7 @@ writeFileSync(
         "Bash(git diff:*)",
         "Read(./secrets.env)",
         "Bash(sudo *)",
-        "Bash(rm -rf /tmp/scratch)",
+        "Bash(rm -rf ~/scratch)",
       ],
       deny: ["Bash(databricks bundle deploy*)", "Bash(pytest slow *)"],
     },
@@ -316,6 +350,8 @@ check("codeHits: grep over a script only reads it", codeHits("grep -n def cleanu
 check("codeHits: a second path is not an interpreter", codeHits("grep -rn def cleanup.py prod.py", scriptDir).length, 0);
 check("codeHits: the interpreter is still found mid-chain", codeHits("cd . && python3 cleanup.py", scriptDir).length, 1);
 check("codeHits: a script run after && is still scanned", codeHits("cd . && ./reset.sh", scriptDir).length, 1);
+check("codeHits: a syntax check runs nothing", codeHits("bash -n reset.sh; sh -n reset.sh", scriptDir).length, 0);
+check("codeHits: a flag that is not -n still runs it", codeHits("bash -x reset.sh", scriptDir).length, 1);
 check("codeHits: no script named, nothing read", codeHits("echo hello", scriptDir).length, 0);
 check("codeHits: a commit message naming a script is a mention", codeHits('git commit -m "touch reset.sh"', scriptDir).length, 0);
 check("codeHits: a doc that quotes a script is a mention", codeHits("cat > notes.md <<'EOF'\nsee reset.sh\nEOF", scriptDir).length, 0);
@@ -344,7 +380,7 @@ writeFileSync(
   `${projectDir}/.claude/settings.json`,
   JSON.stringify({
     permissions: {
-      allow: ["Bash(databricks bundle run *)", "Bash(sudo *)", "Bash(rm -rf /tmp/scratch)"],
+      allow: ["Bash(databricks bundle run *)", "Bash(sudo *)", "Bash(rm -rf ~/scratch)"],
       deny: ["Bash(databricks bundle validate *)"],
     },
   }),
@@ -379,7 +415,7 @@ check(
 );
 check(
   "repo allow cannot unlock rm -rf",
-  (await invoke("rm -rf /tmp/scratch", projectCtx))?.reason,
+  (await invoke("rm -rf ~/scratch", projectCtx))?.reason?.split(" — ")[0],
   "Blocked: Recursive force delete",
 );
 check(
@@ -427,7 +463,7 @@ try {
     ["bad JSON", async () => ({ ok: true, json: async () => { throw new Error("bad JSON"); } })],
   ]) {
     globalThis.fetch = fetcher;
-    check(`${label} retains catch-all deny`, (await invoke())?.reason, "Blocked: AWS outside read-only allowlist");
+    check(`${label} retains catch-all deny`, (await invoke())?.reason?.split(" — ")[0], "Blocked: AWS outside read-only allowlist");
   }
   globalThis.fetch = fakeFetch;
   const aborted = AbortSignal.abort();
@@ -435,16 +471,17 @@ try {
   check("tool abort is composed into request", request?.options.signal.aborted, true);
 
   const before = calls;
-  for (const cmd of ["aws s3 cp s3://b/k .", "aws s3api head-object --bucket b && echo x", "sudo aws s3 ls", "rm -rf /tmp/x"]) {
+  for (const cmd of ["aws s3 cp s3://b/k .", "aws s3api head-object --bucket b && echo x", "sudo aws s3 ls", "rm -rf ~/x"]) {
     check(`unsafe command remains blocked: ${cmd}`, (await invoke(cmd))?.block, true);
   }
   check("unsafe commands never call Jev", calls, before);
+  check("a block names what is allowed", (await invoke("rm -rf ~/x"))?.reason?.includes("/tmp/"), true);
   check("sudo still uses confirmation", await invoke("sudo aws s3 ls", { hasUI: true, ui: { select: async () => "Yes" } }), undefined);
   delete process.env.JEV_OPENROUTER_API_KEY;
   writeFileSync(`${home}/.env`, "OPENROUTER_API_KEY=not-a-jev-key\n");
-  check("missing dedicated key retains catch-all deny", (await invoke())?.reason, "Blocked: AWS outside read-only allowlist");
+  check("missing dedicated key retains catch-all deny", (await invoke())?.reason?.split(" — ")[0], "Blocked: AWS outside read-only allowlist");
   rmSync(`${home}/.env`);
-  check("missing dotenv retains catch-all deny", (await invoke())?.reason, "Blocked: AWS outside read-only allowlist");
+  check("missing dotenv retains catch-all deny", (await invoke())?.reason?.split(" — ")[0], "Blocked: AWS outside read-only allowlist");
   check("missing key never calls Jev", calls, before);
   // A guardrail block is the key's state, not the command's. Keep this last: the
   // latch is process-global, so every later Jev check would silently skip.
@@ -454,10 +491,10 @@ try {
     calls += 1;
     return { ok: false, status: 404, text: async () => '{"error":{"message":"Model blocked by guardrail"}}' };
   };
-  check("guardrail block retains catch-all deny", (await invoke())?.reason, "Blocked: AWS outside read-only allowlist");
+  check("guardrail block retains catch-all deny", (await invoke())?.reason?.split(" — ")[0], "Blocked: AWS outside read-only allowlist");
   check("guardrail block spends one call", calls, beforeBlock + 1);
   globalThis.fetch = fakeFetch;
-  check("guardrail block is not retried", (await invoke())?.reason, "Blocked: AWS outside read-only allowlist");
+  check("guardrail block is not retried", (await invoke())?.reason?.split(" — ")[0], "Blocked: AWS outside read-only allowlist");
   check("no Jev call after a guardrail block", calls, beforeBlock + 1);
 } finally {
   globalThis.fetch = savedFetch;
