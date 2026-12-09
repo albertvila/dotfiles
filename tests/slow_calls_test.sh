@@ -31,10 +31,10 @@ printf '%s\n' "$out"
 
 failed=0
 check() {
-  if printf '%s\n' "$out" | grep -qF -- "$2"; then echo "ok   - $1"; else echo "FAIL - $1: missing $2"; failed=1; fi
+  if grep -qF -- "$2" <<<"$out"; then echo "ok   - $1"; else echo "FAIL - $1: missing $2"; failed=1; fi
 }
 refute() {
-  if printf '%s\n' "$out" | grep -qF -- "$2"; then echo "FAIL - $1: found $2"; failed=1; else echo "ok   - $1"; fi
+  if grep -qF -- "$2" <<<"$out"; then echo "FAIL - $1: found $2"; failed=1; else echo "ok   - $1"; fi
 }
 check "counts slow non-passive calls from pi and bb sessions" "2 bash calls of 10.0+ min"
 check "counts the retro" "1 retros fired"

@@ -28,7 +28,7 @@ chmod +x "$BIN/brew" "$BIN/npm" "$BIN/pip"
 export PATH="$BIN:$PATH"
 
 fail=0
-check() { if eval "$2"; then echo "ok   - $1"; else echo "FAIL - $1"; fail=1; fi; }
+check() { set +o pipefail; if eval "$2"; then echo "ok   - $1"; else echo "FAIL - $1"; fail=1; fi; set -o pipefail; }
 count() { printf '%s\n' "$1" | grep -c "$2" || true; }
 
 # What the config declares, mirroring config.sh + config_albert.sh shapes.
