@@ -51,7 +51,7 @@ Every file you touch, delete the comments that fail this, and count them: `comme
 - The shell already starts in the project directory: `cd` only to reach another checkout.
 
 ## Ports
-- `8765` is the attention dashboard (`~/personal_workspace/attention-dashboard`) — leave it running. To restart it, `./attention restart` from that checkout; a kill by pid or port takes the board down and looks like a crash. Kill your own preview server by the pid you started, or use a free port.
+- `8765` is the attention dashboard (`~/personal_workspace/attention-dashboard`): leave it running; restart it with `./attention restart` from that checkout. Kill your own preview server by the pid you started, or use a free port.
 
 ## Git
 
@@ -79,7 +79,7 @@ Before `gh pr create`, find the base branch that shows only your commits ahead (
 
 ### AWS Credentials / Git Push
 
-AWS sessions expire silently, breaking `direnv`, hooks, and pushes without naming why. Before pushing (or committing with `.envrc`), run `~/.agents/scripts/aws-check`. Exit 1 (`STALE`/`DENIED`): run `fish -c awslogin` (fish function), then re-check; if still 1, stop and relay its message. Exit 2: push and report the real error. `Missing suitable credentials` is the same expired session.
+AWS sessions expire silently, breaking `direnv`, hooks, and pushes without naming why. Before pushing (or committing with `.envrc`), run `~/.agents/scripts/aws-check`. Exit 1 (`STALE`): only the human can run `awslogin` (it waits on a browser approval), so ask, then re-check. Exit 1 (`DENIED`), or still 1: stop and relay its message. Exit 2: push and report the real error. `Missing suitable credentials` is the same expired session.
 
 ## Specs and Tickets
 
