@@ -204,7 +204,9 @@ export function runs(command: string): string {
 
 // A read behind one `cd` and read-only pipes is still the read the allowlist names.
 const LEADING_CD = /^cd +(?:"[^"]*"|'[^']*'|\S+) *&& +/;
-const PIPE_CONSUMER = /^(head|tail|cat|grep|egrep|sed|awk|wc|sort|uniq|cut|column|jq|tr|nl)\b[^<>`$;&]*$/;
+const PIPE_CONSUMER = /^(head|tail|cat|grep|egrep|wc|sort|uniq|cut|column|jq|tr|nl)\b[^<>`$;&]*$/;
+// sed and awk are not consumers: their program is a quoted argument, so maskQuoted
+// hides the part that runs — awk `system(…)`, GNU sed's `e` — the way python3 does.
 // A quoted span is data. `grep -E "url|state"` carries a pipe that never runs, and
 // `jq -r '.[] | select(…)'` the same, so a consumer is judged on its unquoted text.
 const maskQuoted = (text: string) => text.replace(/'[^']*'/g, "''").replace(/"(?:[^"\\]|\\.)*"/g, '""');
@@ -248,7 +250,14 @@ function readOnlyShape(text: string): string {
 	return first && consumers ? first : trimmed;
 }
 
-const isAllowedRead = (text: string) => allowedPatterns.some((p) => matches(text, p) || matches(readOnlyShape(text), p));
+// A CTE can precede a mutation, so a SQL-bearing command is refused when it names
+// one: the leading verb alone proves nothing.
+const SQL_MUTATION = /\b(insert|update|merge|create|alter|replace|truncate|grant|revoke|optimize|vacuum|restore|delete|drop)\b/i;
+const SQL_BEARING = /\b(dbsql|sql +execute)\b/;
+const isAllowedRead = (text: string) => {
+	if (SQL_BEARING.test(text) && SQL_MUTATION.test(text)) return false;
+	return allowedPatterns.some((p) => matches(text, p) || matches(readOnlyShape(text), p));
+};
 const CHAIN_LINK = /&&|\|\||;|\n/;
 const catchAllHit = (text: string) =>
 	text.split(CHAIN_LINK).some((link) => catchAllDenyPatterns.some((p) => matches(link, p)) && !isAllowedRead(link));
