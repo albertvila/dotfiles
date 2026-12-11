@@ -62,21 +62,29 @@ let jevBlocked = false;
 // Bypass all checks (no prompt).
 const allowedPatterns: Pattern[] = [
 	{
-		pattern: "^(AWS_[A-Z_]+=\\S* +)*aws +[a-z0-9.-]+ +(list|get|describe|ls|filter)[a-z0-9.-]*( +[^;&|`$<>()\\n\\r]+)* *$",
+		pattern: "^(AWS_[A-Z_]+=\\S* +)*aws +(?:(-p|--profile|--region|-o|--output) +[\\w.@:/-]+ +)*[a-z0-9.-]+ +(list|get|describe|ls|filter)[a-z0-9.-]*( +[^;&|`$<>()\\n\\r]+)* *$",
 		regex: true,
 		description: "Read-only AWS ops (list/get/describe/ls/filter)",
 		enabled: true,
 	},
 	{
-		pattern: "^(DATABRICKS_[A-Z_]+=\\S* +)*databricks +[a-z0-9_.-]+ +(list|get|ls|cat|status|validate|logs)[a-z0-9.-]*( +[^;&|`$<>()\\n\\r]+)* *$",
+		pattern: "^(DATABRICKS_[A-Z_]+=\\S* +)*databricks +(?:(-p|--profile|-o|--output|--host|--target) +[\\w.@:/-]+ +)*[a-z0-9_.-]+ +(list|get|ls|cat|status|validate|logs|describe)[a-z0-9.-]*( +[^;&|`$<>()\\n\\r]+)* *$",
 		regex: true,
 		description: "Read-only Databricks ops (list/get/ls/cat/status/validate/logs)",
 		enabled: true,
 	},
 	{
-		pattern: "^(DATABRICKS_[A-Z_]+=\\S* +)*databricks +(--version|version|auth +profiles|current-user +me)( +[^;&|`$<>()\\n\\r]+)* *$",
+		// `--help` and `-h` print usage and run nothing, including `dbsql --help`,
+		// which the group patterns never reach.
+		pattern: "^(DATABRICKS_[A-Z_]+=\\S* +)*databricks( +[^;&|`$<>()\\n\\r]*)? +(?:--help|-h) *$",
 		regex: true,
-		description: "Databricks identity probes (--version, auth profiles, current-user me)",
+		description: "Databricks help text (--help, -h)",
+		enabled: true,
+	},
+	{
+		pattern: "^(DATABRICKS_[A-Z_]+=\\S* +)*databricks +(?:(-p|--profile) +[\\w.@:/-]+ +)*(--version|version|auth +(?:profiles|describe)|current-user +me)( +[^;&|`$<>()\\n\\r]+)* *$",
+		regex: true,
+		description: "Databricks identity probes (--version, auth profiles/describe, current-user me)",
 		enabled: true,
 	},
 	{
@@ -88,6 +96,16 @@ const allowedPatterns: Pattern[] = [
 		regex: true,
 		flags: "i",
 		description: "Read-only Databricks SQL (SELECT/WITH/SHOW/DESC/EXPLAIN, single statement)",
+		enabled: true,
+	},
+	{
+		// `databricks dbsql` (the CLI's own) takes the SQL as a quoted argument, so the
+		// rule reads the verb inside the quotes the way `sql execute` does.
+		pattern:
+			'^(DATABRICKS_[A-Z_]+=\\S* +)*databricks +[^;&|`$<>()\\n\\r]*\\bdbsql\\b[^;&|`$<>()\\n\\r]*("(?:select|with|show|desc|describe|explain)\\b[^;"]*;?"|\'(?:select|with|show|desc|describe|explain)\\b[^;\']*;?\')[^;&|`$<>()\\n\\r]* *$',
+		regex: true,
+		flags: "i",
+		description: "Read-only SQL through `databricks dbsql` (SELECT/WITH/SHOW/DESC/EXPLAIN, single statement)",
 		enabled: true,
 	},
 	{
@@ -187,16 +205,59 @@ export function runs(command: string): string {
 // A read behind one `cd` and read-only pipes is still the read the allowlist names.
 const LEADING_CD = /^cd +(?:"[^"]*"|'[^']*'|\S+) *&& +/;
 const PIPE_CONSUMER = /^(head|tail|cat|grep|egrep|wc|sort|uniq|cut|column|jq|tr|nl)\b[^<>`$;&]*$/;
+// sed and awk are not consumers: their program is a quoted argument, so maskQuoted
+// hides the part that runs — awk `system(…)`, GNU sed's `e` — the way python3 does.
+// A quoted span is data. `grep -E "url|state"` carries a pipe that never runs, and
+// `jq -r '.[] | select(…)'` the same, so a consumer is judged on its unquoted text.
+const maskQuoted = (text: string) => text.replace(/'[^']*'/g, "''").replace(/"(?:[^"\\]|\\.)*"/g, '""');
+// `$(…)` and backticks run even inside double quotes, so a consumer carrying one is
+// not a pipe consumer at all.
+const COMMAND_SUBSTITUTION = /`|\$\(/;
+
+/** Split on unquoted pipes only: `|` inside a quoted grep pattern is not a stage. */
+function splitPipes(text: string): string[] {
+	const parts: string[] = [];
+	let current = "";
+	let quote: string | null = null;
+	for (const ch of text) {
+		if (quote) {
+			current += ch;
+			if (ch === quote) quote = null;
+			continue;
+		}
+		if (ch === '"' || ch === "'") {
+			quote = ch;
+			current += ch;
+			continue;
+		}
+		if (ch === "|") {
+			parts.push(current);
+			current = "";
+			continue;
+		}
+		current += ch;
+	}
+	parts.push(current);
+	return parts;
+}
 const STDERR_REDIRECT = / *2>(?:&1|\/dev\/null)(?=[\s|]|$)/g;
 
 function readOnlyShape(text: string): string {
 	const trimmed = text.trim().replace(STDERR_REDIRECT, "");
-	const [first, ...rest] = trimmed.replace(LEADING_CD, "").split("|").map((one) => one.trim());
+	const [first, ...rest] = splitPipes(trimmed.replace(LEADING_CD, "")).map((one) => one.trim());
 	if (rest.length === 0) return trimmed.replace(LEADING_CD, "");
-	return first && rest.every((one) => PIPE_CONSUMER.test(one)) ? first : trimmed;
+	const consumers = rest.every((one) => !COMMAND_SUBSTITUTION.test(one) && PIPE_CONSUMER.test(maskQuoted(one)));
+	return first && consumers ? first : trimmed;
 }
 
-const isAllowedRead = (text: string) => allowedPatterns.some((p) => matches(text, p) || matches(readOnlyShape(text), p));
+// A CTE can precede a mutation, so a SQL-bearing command is refused when it names
+// one: the leading verb alone proves nothing.
+const SQL_MUTATION = /\b(insert|update|merge|create|alter|replace|truncate|grant|revoke|optimize|vacuum|restore|delete|drop)\b/i;
+const SQL_BEARING = /\b(dbsql|sql +execute)\b/;
+const isAllowedRead = (text: string) => {
+	if (SQL_BEARING.test(text) && SQL_MUTATION.test(text)) return false;
+	return allowedPatterns.some((p) => matches(text, p) || matches(readOnlyShape(text), p));
+};
 const CHAIN_LINK = /&&|\|\||;|\n/;
 const catchAllHit = (text: string) =>
 	text.split(CHAIN_LINK).some((link) => catchAllDenyPatterns.some((p) => matches(link, p)) && !isAllowedRead(link));

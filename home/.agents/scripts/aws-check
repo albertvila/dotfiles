@@ -73,9 +73,9 @@ case "$out" in
     echo "aws DENIED profile='$profile'$assumed — that role is not yours; fix sso_role_name in ~/.aws/config" >&2 ;;
   *)
     if [ -n "$session" ]; then
-      echo "aws STALE profile='$profile'$assumed — run: aws sso login --sso-session $session, then retry" >&2
+      echo "aws STALE profile='$profile'$assumed — a human runs: aws sso login --sso-session $session (it waits on a browser approval), then retry" >&2
     else
-      echo "aws STALE profile='$profile'$assumed — refresh it in Strider, then retry" >&2
+      echo "aws STALE profile='$profile'$assumed — a human refreshes it in Strider, then retry" >&2
     fi ;;
 esac
 exit 1
