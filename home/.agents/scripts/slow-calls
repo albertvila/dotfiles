@@ -6,11 +6,13 @@ import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const extension = join(dirname(realpathSync(process.argv[1])), "../../.pi/agent/extensions/slow-call-retro.ts");
-const { isPassive, SLOW_CALL_MS } = await import(pathToFileURL(extension).href);
+const { isPassive, segments, sleepWindows, activeMs, SLOW_CALL_MS } = await import(pathToFileURL(extension).href);
 
+const OVERRUN_SLACK_MS = 60_000;
 const DAYS = Number(process.argv[2] ?? 7);
 const since = Date.now() - DAYS * 86_400_000;
 const roots = [join(homedir(), ".pi/agent/sessions"), join(homedir(), ".bb/plugins/provider-pi/bridge-data/sessions")];
+const windows = sleepWindows(since);
 
 const files = roots.flatMap((root) => {
 	try {
@@ -24,12 +26,15 @@ const files = roots.flatMap((root) => {
 });
 
 const slow = [];
+const dropped = [];
+const sleptUnder = [];
 const retros = [];
 for (const file of files) {
 	let project = "?";
 	let retro;
 	let sessionRetro = false;
 	const commands = new Map();
+	const limits = new Map();
 	const calls = [];
 	for (const line of readFileSync(file, "utf8").split("\n")) {
 		let entry;
@@ -47,51 +52,145 @@ for (const file of files) {
 		const m = entry.type === "message" ? entry.message : undefined;
 		if (m?.role === "assistant") {
 			for (const block of m.content ?? []) {
-				if (block.type === "toolCall" && block.name === "bash") commands.set(block.id, block.arguments?.command ?? "");
+				if (block.type === "toolCall" && block.name === "bash") {
+					commands.set(block.id, block.arguments?.command ?? "");
+					limits.set(block.id, block.arguments?.timeout);
+				}
 			}
 			const text = (m.content ?? []).filter((b) => b.type === "text").map((b) => b.text).join(" ").trim();
 			if (retro && !retro.reply && text) retro.reply = text;
 		}
 		if (m?.role === "toolResult" && commands.has(m.toolCallId) && m.durationMs >= SLOW_CALL_MS && Date.parse(entry.timestamp) >= since) {
 			const command = commands.get(m.toolCallId);
-			if (!isPassive(command)) calls.push({ project, command, durationMs: m.durationMs, file: basename(file) });
+			const limit = limits.get(m.toolCallId);
+			const end = Date.parse(entry.timestamp);
+			const slept = m.durationMs - activeMs(end - m.durationMs, end, windows);
+			const call = { project, command, durationMs: m.durationMs, sleptMs: slept, file: basename(file), limitMs: typeof limit === "number" ? limit * 1000 : null };
+			if (isPassive(command)) continue;
+			else if (call.limitMs !== null && m.durationMs > call.limitMs + OVERRUN_SLACK_MS) dropped.push(call);
+			else if (m.durationMs - slept >= SLOW_CALL_MS) calls.push(call);
+			else sleptUnder.push(call);
 		}
 	}
 	for (const call of calls) slow.push({ ...call, retro: sessionRetro });
 }
 
 const minutes = (ms) => (ms / 60_000).toFixed(1);
+const hours = (ms) => (ms / 3_600_000).toFixed(2);
+const awakeMs = (call) => call.durationMs - (call.sleptMs ?? 0);
+const sleptNote = (call) => ((call.sleptMs ?? 0) >= 60_000 ? ` (+${minutes(call.sleptMs)} asleep)` : "");
 const oneLine = (s, n) => {
 	const flat = s.replace(/\s+/g, " ").replaceAll("|", "\\|").trim();
 	return flat.length > n ? `${flat.slice(0, n)}…` : flat;
 };
+
+const KNOWN = /^(?:verify\.sh|pytest|unittest|make|git|gh|npm|npx|docker|slow-calls|lm|mypy|ruff|pyflakes)$/;
+const REDIRECT = /^\d?>>?/;
+const token = (word) => word.replace(/^[^\w./~-]+/, "");
+
+function family(command) {
+	for (const segment of segments(command)) {
+		const words = segment.split(/\s+/).filter(Boolean);
+		const cut = words.findIndex((word) => REDIRECT.test(word));
+		const bare = cut >= 0 ? words.slice(0, cut) : words;
+		const at = bare.findIndex((word) => KNOWN.test(token(word).replace(/^.*\//, "")));
+		if (at < 0) continue;
+		const runner = token(bare[at]).replace(/^.*\//, "");
+		const rest = bare
+			.slice(at + 1)
+			.filter((word) => !word.startsWith("-") && !/^['"$]/.test(word))
+			.map(token)
+			.filter(Boolean);
+		if (runner === "git") return `git ${rest[0] ?? ""}`.trim();
+		if (runner === "gh") return `gh ${rest.slice(0, rest[1] && /^[a-z]+$/.test(rest[1]) ? 2 : 1).join(" ")}`;
+		return `${runner} ${rest[0] ?? ""}`.trim();
+	}
+	const fallback = segments(command).find((segment) => segment && !/^(?:cd|export|eval|set|source|:|true|local)\b/.test(segment));
+	return (fallback ?? "?").split(/\s+/)[0].replace(/^.*\//, "");
+}
+
+const VERDICTS = [
+	[/\b(?:follow-up|follow up|deferred|defer|nothing changed|needs changing)\b/, "deferred"],
+	[/\b(?:not slow|machine|asleep|sleep gap|load average|passive|human|provider|cannot get faster|idle)\b/, "explained"],
+	[/\b(?:fixed|changed|landed|patched|added|deleted|now runs)\b/, "fixed"],
+];
+
+function verdict(reply) {
+	if (!reply) return "no reply";
+	const text = reply.toLowerCase();
+	for (const [pattern, word] of VERDICTS) if (pattern.test(text)) return word;
+	return "unclear";
+}
+
+const verdicts = new Map(retros.map((retro) => [retro.file, verdict(retro.reply)]));
 
 console.log(`# Slow calls, last ${DAYS} days\n`);
 if (slow.length === 0 && retros.length === 0) {
 	console.log(`No bash call ran ${minutes(SLOW_CALL_MS)}+ minutes in ${files.length} sessions.`);
 	process.exit(0);
 }
-const hours = slow.reduce((sum, c) => sum + c.durationMs, 0) / 3_600_000;
-console.log(`${slow.length} bash calls of ${minutes(SLOW_CALL_MS)}+ min (${hours.toFixed(2)} h) across ${files.length} sessions; ${retros.length} retros fired.\n`);
+console.log(
+	`${slow.length} bash calls of ${minutes(SLOW_CALL_MS)}+ min (${hours(slow.reduce((sum, c) => sum + awakeMs(c), 0))} h) across ${files.length} sessions; ${retros.length} retros fired.`,
+);
+if (dropped.length > 0) {
+	const ms = dropped.reduce((sum, c) => sum + c.durationMs, 0);
+	console.log(
+		`Dropped ${dropped.length} call(s) that ran past the timeout they asked for (${hours(ms)} h): the kill never landed, so that duration says nothing about the work.`,
+	);
+}
+if (sleptUnder.length > 0) {
+	const ms = sleptUnder.reduce((sum, c) => sum + awakeMs(c), 0);
+	console.log(`${sleptUnder.length} call(s) fell under ${minutes(SLOW_CALL_MS)} once ${hours(sleptUnder.reduce((sum, c) => sum + c.sleptMs, 0))} h of machine sleep was subtracted (${hours(ms)} h awake).`);
+}
+console.log("");
 
 const byProject = new Map();
 for (const c of slow) {
 	const row = byProject.get(c.project) ?? { calls: 0, ms: 0 };
 	row.calls += 1;
-	row.ms += c.durationMs;
+	row.ms += awakeMs(c);
 	byProject.set(c.project, row);
 }
 console.log("## By project\n\n| project | calls | hours |\n|---|---|---|");
 for (const [project, row] of [...byProject].sort((a, b) => b[1].ms - a[1].ms)) {
-	console.log(`| ${project} | ${row.calls} | ${(row.ms / 3_600_000).toFixed(2)} |`);
+	console.log(`| ${project} | ${row.calls} | ${hours(row.ms)} |`);
+}
+
+const byFamily = new Map();
+for (const c of slow) {
+	const key = `${c.project} · ${family(c.command)}`;
+	const row = byFamily.get(key) ?? { calls: 0, ms: 0, verdicts: new Set() };
+	row.calls += 1;
+	row.ms += awakeMs(c);
+	row.verdicts.add(verdicts.get(c.file) ?? "no retro");
+	byFamily.set(key, row);
+}
+console.log("\n## By command family\n\n| group | calls | hours |\n|---|---|---|");
+for (const [key, row] of [...byFamily].sort((a, b) => b[1].ms - a[1].ms)) {
+	console.log(`| ${key} | ${row.calls} | ${hours(row.ms)} |`);
 }
 
 console.log("\n## Slowest calls\n\n| min | project | command | retro in session | session |\n|---|---|---|---|---|");
-for (const c of slow.sort((a, b) => b.durationMs - a.durationMs).slice(0, 15)) {
-	console.log(`| ${minutes(c.durationMs)} | ${c.project} | \`${oneLine(c.command, 120)}\` | ${c.retro ? "yes" : "no"} | ${c.file} |`);
+for (const c of slow.sort((a, b) => awakeMs(b) - awakeMs(a)).slice(0, 15)) {
+	console.log(`| ${minutes(awakeMs(c))}${sleptNote(c)} | ${c.project} | \`${oneLine(c.command, 120)}\` | ${c.retro ? "yes" : "no"} | ${c.file} |`);
+}
+
+if (dropped.length > 0) {
+	console.log(`\n## Dropped: ran past their own timeout (${Math.min(dropped.length, 10)} of ${dropped.length})\n`);
+	for (const c of dropped.sort((a, b) => b.durationMs - a.durationMs).slice(0, 10)) {
+		console.log(`- ${minutes(c.durationMs)} against the ${minutes(c.limitMs)} min timeout it set, ${c.project}: \`${oneLine(c.command, 100)}\``);
+	}
 }
 
 if (retros.length > 0) {
-	console.log("\n## Text after the note\n");
-	for (const r of retros) console.log(`- ${r.project} (${r.file}): ${oneLine(r.reply || "(no reply)", 300)}`);
+	console.log("\n## Retro answers\n");
+	for (const r of retros) console.log(`- **${verdict(r.reply)}** — ${r.project} (${r.file}): ${oneLine(r.reply || "(no reply)", 300)}`);
+}
+
+const unfixed = [...byFamily].filter(([, row]) => row.calls >= 2 && !row.verdicts.has("fixed"));
+if (unfixed.length > 0) {
+	console.log("\nSlow twice with no fix claimed:\n");
+	for (const [key, row] of unfixed.sort((a, b) => b[1].ms - a[1].ms)) {
+		console.log(`- ${key}: ${row.calls} calls, ${hours(row.ms)} h, retro says ${[...row.verdicts].join(" / ")}`);
+	}
 }

@@ -10,6 +10,13 @@ grep -q "SLOW_CALL_MS = 600_000" "$RETRO_FILE"
 node --input-type=module <<'EOF'
 import { pathToFileURL } from "node:url";
 
+import { writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+process.env.SLOW_CALLS_PMSET_LOG = join(tmpdir(), "slow-call-retro-pmset.log");
+writeFileSync(process.env.SLOW_CALLS_PMSET_LOG, "");
+
 const { default: register, isPassive } = await import(pathToFileURL(process.env.RETRO_FILE).href);
 
 let failed = 0;
@@ -33,6 +40,8 @@ const passive = [
   "while ! test -f done; do sleep 30; done",
   "cd repo && nohup sleep 5",
   "cd /tmp/wt/mission && RUNDIR=/tmp/run mission run /tmp/run 2>&1",
+  "timeout 900 gh pr checks 362 --watch --interval 20 2>&1 | tail -15",
+  "timeout 100 gh run watch 123",
 ];
 for (const command of passive) check(`passive: ${command}`, isPassive(command), true);
 
@@ -44,6 +53,7 @@ const active = [
   "grep -r watch .",
   "timeout 900 make check-spark",
   "mission land /tmp/run",
+  "timeout 900 python3 -m unittest tests.test_poller",
 ];
 for (const command of active) check(`active: ${command}`, isPassive(command), false);
 
@@ -100,6 +110,31 @@ s = session();
 await s.start("user", false);
 await s.call("bash", "make test", 900_000);
 check("a session without UI (a subagent) does not fire", await s.settle(), undefined);
+
+const stamp = (ms) => {
+  const d = new Date(ms);
+  const pad = (n) => String(n).padStart(2, "0");
+  const offset = -d.getTimezoneOffset();
+  const sign = offset >= 0 ? "+" : "-";
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} ${sign}${pad(Math.floor(Math.abs(offset) / 60))}${pad(Math.abs(offset) % 60)}`;
+};
+const now = Date.now();
+writeFileSync(
+  process.env.SLOW_CALLS_PMSET_LOG,
+  `${stamp(now - 35 * 60_000)} Sleep  Entering Sleep state due to 'Maintenance Sleep'\n${stamp(now - 6 * 60_000)} Wake  Wake from Deep Idle [CDNVA]\n`,
+);
+
+s = session();
+await s.start();
+await s.call("bash", "make check", 30 * 60_000);
+check("a call the machine slept through does not fire", await s.settle(), undefined);
+
+s = session();
+await s.start();
+await s.call("bash", "make check", 60 * 60_000);
+result = await s.settle();
+check("a call still slow once sleep is subtracted does fire", result?.entries?.[1]?.customType, "slow-call-retro");
+check("the note says how much of it was asleep", result?.entries?.[1]?.content.includes("(+29.0 min asleep)"), true);
 
 process.exit(failed);
 EOF
