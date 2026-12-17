@@ -77,9 +77,9 @@ To open a pull request, follow the `pr` skill before writing the body. The body 
 
 Before `gh pr create`, find the base branch that shows only your commits ahead (`git log --oneline develop..HEAD`, also `main`/`master`); don't assume `main`.
 
-### AWS Credentials / Git Push
+### AWS Credentials
 
-AWS sessions expire silently, breaking `direnv`, hooks, and pushes without naming why. Before pushing (or committing with `.envrc`), run `~/.agents/scripts/aws-check`. Exit 1 (`STALE`): only the human can run `awslogin` (it waits on a browser approval), so ask, then re-check. Exit 1 (`DENIED`), or still 1: stop and relay its message. Exit 2: push and report the real error. `Missing suitable credentials` is the same expired session.
+`ExpiredToken` or `ExpiredTokenException` from an AWS command or `direnv` means a stale session: only the human can run `awslogin` (it waits on a browser approval), so ask, then retry. `ForbiddenException` or `No access` means the profile's role is not yours and no login fixes it: report it.
 
 ## Specs and Tickets
 
