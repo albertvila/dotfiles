@@ -48,7 +48,9 @@ Every file you touch, delete the comments that fail this, and count them: `comme
 - macOS ships BSD tools: bytes and whitespace are `sed -n l` or `od -c`; `cat -A` and `sed ,+N` ranges are GNU and fail here.
 - The interactive shell is **fish**, not bash or zsh: fish's own functions (`awslogin`, anything in `~/.config/fish/conf.d`) need `fish -c '<command>'`, and a snippet for the operator to paste is fish syntax (`set -lx`, `command | string match`, no `$'…'`), not bash.
 - Checkouts: `~/personal_workspace/*` are personal, `~/workspace/*` work — look there before guessing a path.
-- The shell already starts in the project directory: `cd` only to reach another checkout.
+- The shell starts in the thread's checkout or worktree (`cwd`): `cd` only for another checkout; never build the `~/.bb/plugins/.../worktrees/...` path by hand.
+- bb state: `~/.bb/bb.db` (`sqlite3 'file:bb.db?mode=ro'`); `grep -r` under `~/.bb` or `~/.pi` times out.
+- Bash allowlist: `~/.pi/agent/extensions/permission-gate.ts`.
 
 ## Ports
 - `8765` is the attention dashboard (`~/personal_workspace/attention-dashboard`): leave it running; restart it with `./attention restart` from that checkout. Kill your own preview server by the pid you started, or use a free port.
@@ -77,9 +79,9 @@ To open a pull request, follow the `pr` skill before writing the body. The body 
 
 Before `gh pr create`, find the base branch that shows only your commits ahead (`git log --oneline develop..HEAD`, also `main`/`master`); don't assume `main`.
 
-### AWS Credentials / Git Push
+### AWS Credentials
 
-AWS sessions expire silently, breaking `direnv`, hooks, and pushes without naming why. Before pushing (or committing with `.envrc`), run `~/.agents/scripts/aws-check`. Exit 1 (`STALE`): only the human can run `awslogin` (it waits on a browser approval), so ask, then re-check. Exit 1 (`DENIED`), or still 1: stop and relay its message. Exit 2: push and report the real error. `Missing suitable credentials` is the same expired session.
+`ExpiredToken` or `ExpiredTokenException` from an AWS command or `direnv` means a stale session: only the human can run `awslogin` (it waits on a browser approval), so ask, then retry. `ForbiddenException` or `No access` means the profile's role is not yours and no login fixes it: report it.
 
 ## Specs and Tickets
 
