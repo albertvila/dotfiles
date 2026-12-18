@@ -48,7 +48,9 @@ Every file you touch, delete the comments that fail this, and count them: `comme
 - macOS ships BSD tools: bytes and whitespace are `sed -n l` or `od -c`; `cat -A` and `sed ,+N` ranges are GNU and fail here.
 - The interactive shell is **fish**, not bash or zsh: fish's own functions (`awslogin`, anything in `~/.config/fish/conf.d`) need `fish -c '<command>'`, and a snippet for the operator to paste is fish syntax (`set -lx`, `command | string match`, no `$'…'`), not bash.
 - Checkouts: `~/personal_workspace/*` are personal, `~/workspace/*` work — look there before guessing a path.
-- The shell already starts in the project directory: `cd` only to reach another checkout.
+- The shell starts in the thread's checkout or worktree (`cwd`): `cd` only to reach another checkout; never build the `~/.bb/plugins/.../worktrees/...` path by hand.
+- bb state: `~/.bb/bb.db` (`sqlite3 'file:bb.db?mode=ro'`); `grep -r` under `~/.bb` or `~/.pi` times out.
+- Bash allowlist: `~/.pi/agent/extensions/permission-gate.ts`.
 
 ## Ports
 - `8765` is the attention dashboard (`~/personal_workspace/attention-dashboard`): leave it running; restart it with `./attention restart` from that checkout. Kill your own preview server by the pid you started, or use a free port.
