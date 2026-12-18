@@ -34,7 +34,7 @@ for (const key of Object.keys(process.env)) {
 
 // The test imports the extension's real decision functions. It must not
 // re-implement the order or the middle-band rules.
-const { default: registerGate, evaluate, codeHits, isJevEligible, parseJevDecision, bashRules, repoDecision } = await import(pathToFileURL(process.env.GATE_FILE).href);
+const { default: registerGate, evaluate, blockReason, codeHits, isJevEligible, parseJevDecision, bashRules, repoDecision } = await import(pathToFileURL(process.env.GATE_FILE).href);
 
 let failed = 0;
 const check = (label, actual, expected) => {
@@ -65,6 +65,9 @@ const decisions = [
   // --- A profile flag before the group is still the same read ----------------
   ["ALLOW", "databricks --profile prod catalogs list"],
   ["ALLOW", "databricks -p staging jobs list --output json"],
+  ["ALLOW", "databricks sql warehouses list --profile staging -o json"],
+  ["ALLOW", "databricks --profile staging sql warehouses list"],
+  ["BLOCK", "databricks sql warehouses delete --profile staging"],
   ["ALLOW", "databricks --profile prod current-user me 2>&1 | head -20"],
   ["ALLOW", "databricks auth describe"],
   ["ALLOW", "databricks --help"],
@@ -120,6 +123,11 @@ const decisions = [
   ["ALLOW", "aws lambda get-function-configuration --function-name x --region eu-west-1"],
   ["ALLOW", "aws logs get-log-events --log-group-name /aws/lambda/x --region eu-west-1"],
   ["ALLOW", 'aws logs filter-log-events --log-group-name /aws/lambda/x --filter-pattern "ERROR" --start-time 1 --end-time 2 --limit 50 --region eu-west-1'],
+  ["ALLOW", "aws cloudformation list-stacks --profile shared-staging --region eu-west-1 --query 'StackSummaries[?contains(StackName, `mission`)].StackName' --output text"],
+  ["ALLOW", 'aws s3api list-objects-v2 --bucket b --query "Contents[?starts_with(Key, \'index\')].Key" --output text'],
+  ["ALLOW", "aws s3 cp s3://bucket/domains/data-platform/state.json - --profile shared-staging"],
+  ["BLOCK", 'aws cloudformation list-stacks --query "StackSummaries[?contains(StackName, `mission`)]"'],
+  ["BLOCK", "aws s3 cp /tmp/x s3://bucket/key"],
   ["ALLOW", "aws --profile shared-staging sts get-caller-identity | head -3"],
   ["BLOCK", "aws --profile x s3 rm s3://bucket/key"],
 
@@ -187,6 +195,14 @@ const decisions = [
 ];
 
 for (const [expected, cmd] of decisions) check(`${expected}  ${cmd}`, evaluate(cmd).toUpperCase(), expected);
+
+// --- A newline-chained block names its class instead of "command denied" ---
+const reasons = [
+  ["AWS outside read-only allowlist", "export AWS_PROFILE=x\naws s3 rm s3://bucket/key"],
+  ["Databricks outside read-only allowlist", "export DATABRICKS_HOST=x\ndatabricks jobs delete --job-id 1"],
+  ["Recursive force delete", "rm -rf ~/x"],
+];
+for (const [expected, cmd] of reasons) check(`reason ${expected}  ${JSON.stringify(cmd)}`, blockReason(cmd).includes(expected), true);
 
 // --- What runs vs. what is only mentioned --------------------------------
 // A command's text is not the command: a heredoc body is data, and so is a

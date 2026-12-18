@@ -62,13 +62,19 @@ let jevBlocked = false;
 // Bypass all checks (no prompt).
 const allowedPatterns: Pattern[] = [
 	{
-		pattern: "^(AWS_[A-Z_]+=\\S* +)*aws +(?:(-p|--profile|--region|-o|--output) +[\\w.@:/-]+ +)*[a-z0-9.-]+ +(list|get|describe|ls|filter)[a-z0-9.-]*( +[^;&|`$<>()\\n\\r]+)* *$",
+		pattern: "^(AWS_[A-Z_]+=\\S* +)*aws +(?:(-p|--profile|--region|-o|--output) +[\\w.@:/-]+ +)*[a-z0-9.-]+ +(list|get|describe|ls|filter)[a-z0-9.-]*( +--query +'[^']*'| +--query +\"[^\"$`]+\"| +[^;&|`$<>()\\n\\r]+)* *$",
 		regex: true,
 		description: "Read-only AWS ops (list/get/describe/ls/filter)",
 		enabled: true,
 	},
 	{
-		pattern: "^(DATABRICKS_[A-Z_]+=\\S* +)*databricks +(?:(-p|--profile|-o|--output|--host|--target) +[\\w.@:/-]+ +)*[a-z0-9_.-]+ +(list|get|ls|cat|status|validate|logs|describe)[a-z0-9.-]*( +[^;&|`$<>()\\n\\r]+)* *$",
+		pattern: "^(AWS_[A-Z_]+=\\S* +)*aws +s3 +cp +s3://[\\w.@:%/+-]+ +-( +[^;&|`$<>()\\n\\r]+)* *$",
+		regex: true,
+		description: "aws s3 cp <s3 uri> - (read to stdout)",
+		enabled: true,
+	},
+	{
+		pattern: "^(DATABRICKS_[A-Z_]+=\\S* +)*databricks +(?:(-p|--profile|-o|--output|--host|--target) +[\\w.@:/-]+ +)*(?:sql +)?[a-z0-9_.-]+ +(list|get|ls|cat|status|validate|logs|describe)[a-z0-9.-]*( +[^;&|`$<>()\\n\\r]+)* *$",
 		regex: true,
 		description: "Read-only Databricks ops (list/get/ls/cat/status/validate/logs)",
 		enabled: true,
@@ -123,14 +129,14 @@ const allowedPatterns: Pattern[] = [
 // allowlist. This is the only hard deny Jev may be offered.
 const catchAllDenyPatterns: Pattern[] = [
 	{
-		pattern: "(^|&&|\\|\\||;) *(AWS_[A-Z_]+=\\S* +)*aws\\b",
+		pattern: "(^|&&|\\|\\||;|\\n|\\r) *(AWS_[A-Z_]+=\\S* +)*aws\\b",
 		regex: true,
 		description: "AWS outside read-only allowlist",
 		enabled: true,
 		remedy: "allowed: `aws <service> list|get|describe|ls|filter…` with plain arguments (no quotes holding ( ) $ ` < >), piped only to head/tail/grep/jq/wc; for anything else ask the user to run it",
 	},
 	{
-		pattern: "(^|&&|\\|\\||;) *(DATABRICKS_[A-Z_]+=\\S* +)*databricks\\b",
+		pattern: "(^|&&|\\|\\||;|\\n|\\r) *(DATABRICKS_[A-Z_]+=\\S* +)*databricks\\b",
 		regex: true,
 		description: "Databricks outside read-only allowlist",
 		enabled: true,
@@ -269,6 +275,13 @@ export function evaluate(command: string): Decision {
 	if (destructiveDenyPatterns.some((p) => matches(text, p)) || catchAllHit(text)) return "block";
 	if (promptPatterns.some((p) => matches(text, p))) return "prompt";
 	return "allow";
+}
+
+export function blockReason(command: string): string {
+	const text = runs(command);
+	const hit = destructiveDenyPatterns.find((p) => matches(text, p)) ?? catchAllDenyPatterns.find((p) => matches(text, p));
+	const reason = `Blocked: ${hit?.description ?? "command denied"}`;
+	return hit?.remedy ? `${reason} — ${hit.remedy}` : reason;
 }
 
 // Scanned extensions, and the ways a command names a file it runs.
@@ -517,9 +530,7 @@ export default function (pi: ExtensionAPI) {
 					return { block: true, reason: "Blocked by Jev: not a read with no side effects" };
 				}
 			}
-			const hit = destructiveDenyPatterns.find((p) => matches(text, p)) ?? catchAllDenyPatterns.find((p) => matches(text, p));
-			const reason = `Blocked: ${hit?.description ?? "command denied"}`;
-			return { block: true, reason: hit?.remedy ? `${reason} — ${hit.remedy}` : reason };
+			return { block: true, reason: blockReason(command) };
 		}
 
 		if (!ctx.hasUI) {
