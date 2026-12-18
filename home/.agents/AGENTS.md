@@ -88,7 +88,7 @@ Before `gh pr create`, find the base branch that shows only your commits ahead (
 `/to-spec` and `/to-tickets` write what `mission plan` turns into items unreviewed, so every ticket carries:
 
 - `## Acceptance criteria`: each line one a diff can show or fail; a line no diff can settle cannot be failed.
-- `## Out of scope`: the ticket's own, or the spec's `## Out of Scope` when the ticket adds nothing.
+- `## Out of scope`: ALWAYS present, never omitted: the ticket's own list, or the spec's `## Out of Scope` verbatim.
 - Its blockers as the tracker's native blocking links, not only as prose.
 - A size one worker session can finish: mission neither merges nor splits tickets.
 - `complexity:high` label: untagged by default; propose during `/to-tickets` quiz or `/triage` recommendation and apply on publish only for subtle invariants, concurrency/state transitions, high-risk refactors, or novel architecture (reasoning difficulty, not `risk:high` blast radius).
