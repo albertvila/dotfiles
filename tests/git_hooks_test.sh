@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The global hook answers two questions on every commit: is the staged prose over budget, and does
 # the repo have an `lm` hook this one replaced and must hand on to. A wrong answer to the second
-# silently drops the org's commit-message lint and pre-push PR test, so both directions are pinned
-# here: the hook fires where it should and stays out of the way where it should not.
+# silently drops the org's commit-message lint, so both directions are pinned here: the hook fires
+# where it should, and `pre-push` stays out of the way, its suite belonging to `lm pr` and CI.
 set -eo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -33,6 +33,13 @@ printf '%s\n' "\$*" > "$WORK/lm-called"
 exit 0
 EOF
 chmod +x "$LM_HOOKS/pre-push"
+
+cat > "$LM_HOOKS/commit-msg" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" > "$WORK/lm-called"
+exit 0
+EOF
+chmod +x "$LM_HOOKS/commit-msg"
 
 new_repo() { # new_repo <dir>
   cd "$1"
@@ -72,9 +79,14 @@ git reset -q --hard HEAD
 # 2. Forwarding: a repo under ~/workspace runs the lm hook of the same name, with its arguments.
 new_repo "$FAKE_HOME/workspace/lm-proj"
 rm -f "$WORK/lm-called"
-hook "$FAKE_HOME/workspace/lm-proj" pre-push origin git@example:x.git >/dev/null 2>&1 || true
+hook "$FAKE_HOME/workspace/lm-proj" commit-msg "$WORK/msg.txt" >/dev/null 2>&1 || true
 check "an lm repo runs the lm hook" "[ -f '$WORK/lm-called' ]"
-check "the lm hook gets the hook's arguments" "grep -q 'origin git@example:x.git' '$WORK/lm-called'"
+check "the lm hook gets the hook's arguments" "grep -q '$WORK/msg.txt' '$WORK/lm-called'"
+
+# 2b. `pre-push` is the one name not handed on: the suite runs at `lm pr` and in CI, once.
+rm -f "$WORK/lm-called"
+hook "$FAKE_HOME/workspace/lm-proj" pre-push origin git@example:x.git >/dev/null 2>&1 && code=0 || code=$?
+check "pre-push never reaches the lm hook" "[ ! -f '$WORK/lm-called' ] && [ $code -eq 0 ]"
 
 # 3. Anywhere else, the same name runs nothing — and is not an error.
 rm -f "$WORK/lm-called"

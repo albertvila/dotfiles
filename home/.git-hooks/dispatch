@@ -7,7 +7,8 @@
 # in the ADR or the PR body (~/.agents/AGENTS.md holds the rule). It judges only the staged lines,
 # so a repo's backlog cannot fail a commit, and it warns rather than refuses (the block below says
 # why). Second, it hands the hook on to Launchmetrics' own hooks — this path replaced theirs, and `lm`
-# still owns commit messages and the pre-push PR test.
+# still owns commit messages. `pre-push` is not handed on: the project suite is `lm pr`'s and CI's, and
+# a run on every push is the duplicate this skips.
 set -uo pipefail
 
 hook="${0##*/}"
@@ -23,6 +24,8 @@ if [ "$hook" = pre-commit ]; then
   dupe="$HOME/.agents/scripts/comment-dupe"
   [ -x "$dupe" ] && "$dupe" --staged --warn >&2
 fi
+
+[ "$hook" = pre-push ] && exit 0
 
 # ~/.gitconfig includes ~/.gitconfig-lm for repos under ~/workspace, and that file names the hooks
 # `lm` installed. Those repos get theirs run; everywhere else there is nothing to hand on to.
