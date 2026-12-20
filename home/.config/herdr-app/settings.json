@@ -2,5 +2,11 @@
   "zoom": 1.2,
   "sounds": {
     "enabled": true
+  },
+  "layouts": {
+    "main": {
+      "pane_gaps": "12",
+      "sidebar_button": "hide"
+    }
   }
 }
