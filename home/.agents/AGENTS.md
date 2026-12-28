@@ -15,10 +15,10 @@ Import PySpark functions by name (`from pyspark.sql.functions import col, when`)
 - Before writing new code, look for an existing helper, component or pattern and use it the way the surrounding code does. List the callers, tests and config your change must reach.
 - Follow the codebase's conventions — its layers, names, error handling — even when you disagree; a comment beside the code is not a convention.
 - When instructions, docs and code conflict, name the conflict and which side you followed. Never blend them.
-- A test is a claim about behavior: it must fail on that behavior's regression and for no other reason — one that breaks on a refactor, asserts a private field or call count, guards a removed feature's absence, or passes on buggy code proves nothing. A copy of a test another one already covers is deleted.
-- If a command, type check or test can answer a question, run the cheapest one that answers it instead of reasoning about it: the lint, the one test, the docs check. The full suite is for a commit, a push or a claim of green — a bigger command answering the same question is not more diligence.
-- Test what the change touches, including the callers it can break; the full suite runs once, at `lm pr` or in the repo's CI, or before the commit in a repo that has neither. A second full run before a push is the duplication to avoid.
-- One call, one status: capture the output and the exit code together (`…; echo "exit=$?"`). A long run goes to a log file; never pipe into `tail`. A CI wait is one call: `gh pr checks <n> --watch --interval 20`, never `sleep` and re-read. Never repeat a command, or re-read a file already in context (use offset/limit or `ffgrep` for the part you need), to learn what the first call already showed.
+- A test is a claim about behavior: it must fail on that behavior's regression and for no other reason — one that breaks on a refactor, asserts a private field or call count, or passes on buggy code proves nothing. A copy of a test another one already covers is deleted.
+- If a command, type check or test can answer a question, run the cheapest one that answers it instead of reasoning about it: the lint, the one test, the docs check. The full suite is for a commit, a push or a claim of green.
+- Test what the change touches, including the callers it can break; the full suite runs once, at `lm pr` or in CI, or before the commit in a repo with neither.
+- One call, one status: capture the output and exit code together (`…; echo "exit=$?"`), send a long run to a log file never into `tail`, and wait for CI in one call: `gh pr checks <n> --watch --interval 20`. Never repeat a command or re-read a file already in context.
 - Use the repo's own runner (`verify.sh`, `make test`): it encodes the parallelism, timeouts and grouping the maintainers chose; a hand-rolled equivalent proves less.
 - Quote the counts and exit code of the run that did the work; a command that printed nothing proves nothing.
 - When a merge conflicts in files the other side rewrote, read their design before resolving a hunk and say which side you took. If the base moves mid-job, merge once and verify once.
@@ -51,6 +51,8 @@ Every file you touch, delete the comments that fail this, and count them: `comme
 - The shell starts in the thread's checkout or worktree (`cwd`): `cd` only for another checkout; never build the `~/.bb/plugins/.../worktrees/...` path by hand.
 - bb state: `~/.bb/bb.db` (`sqlite3 'file:bb.db?mode=ro'`); `grep -r` under `~/.bb` or `~/.pi` times out.
 - Bash allowlist: `~/.pi/agent/extensions/permission-gate.ts`.
+- Databricks: `dbsql` (`~/bin/dbsql`), profiles `staging`, `prod`; no `sql`/`dbsql` verbs; pipe to `jq`, not `python3`.
+- A fresh worktree has no installed deps: symlink `.venv` and `node_modules` from the main checkout.
 
 ## Ports
 - `8765` is the attention dashboard (`~/personal_workspace/attention-dashboard`): leave it running; restart it with `./attention restart` from that checkout. Kill your own preview server by the pid you started, or use a free port.
@@ -79,6 +81,8 @@ To open a pull request, follow the `pr` skill before writing the body. The body 
 
 Before `gh pr create`, find the base branch that shows only your commits ahead (`git log --oneline develop..HEAD`, also `main`/`master`); don't assume `main`.
 
+PR and issue bodies: write the markdown to a file, pass `--body-file <path>` (`bb`: `--message-file`).
+
 ### AWS Credentials
 
 `ExpiredToken` or `ExpiredTokenException` from an AWS command or `direnv` means a stale session: only the human can run `awslogin` (it waits on a browser approval), so ask, then retry. `ForbiddenException` or `No access` means the profile's role is not yours and no login fixes it: report it.
@@ -95,4 +99,4 @@ Before `gh pr create`, find the base branch that shows only your commits ahead (
 
 ## Grill Sessions
 
-In /grill-with-docs or /grilling: interview only. Never implement code, skill or config edits — capturing CONTEXT.md / ADR docs inline is allowed. When the frontier empties, summarize the settled decisions and hand off to /to-spec or /to-tickets.
+In /grill-with-docs or /grilling: interview only. The only files a grill writes are `CONTEXT.md` and `docs/adr/`; a request to add or import something is spec input, not an edit order. When the frontier empties, summarize the settled decisions and hand off to /to-spec or /to-tickets.

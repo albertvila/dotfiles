@@ -88,9 +88,9 @@ const allowedPatterns: Pattern[] = [
 		enabled: true,
 	},
 	{
-		pattern: "^(DATABRICKS_[A-Z_]+=\\S* +)*databricks +(?:(-p|--profile) +[\\w.@:/-]+ +)*(--version|version|auth +(?:profiles|describe)|current-user +me)( +[^;&|`$<>()\\n\\r]+)* *$",
+		pattern: "^(DATABRICKS_[A-Z_]+=\\S* +)*databricks +(?:(-p|--profile) +[\\w.@:/-]+ +)*(--version|version|auth +(?:profiles|describe|token)|current-user +me)( +[^;&|`$<>()\\n\\r]+)* *$",
 		regex: true,
-		description: "Databricks identity probes (--version, auth profiles/describe, current-user me)",
+		description: "Databricks identity probes (--version, auth profiles/describe/token, current-user me)",
 		enabled: true,
 	},
 	{
@@ -140,7 +140,7 @@ const catchAllDenyPatterns: Pattern[] = [
 		regex: true,
 		description: "Databricks outside read-only allowlist",
 		enabled: true,
-		remedy: "allowed: `databricks <group> list|get|ls|cat|status|validate|logs…`, `--version`, `auth profiles`, `current-user me`, and `dbsql` for SQL, piped only to head/tail/grep/jq/wc, no `>` file redirect; for anything else ask the user to run it",
+		remedy: "allowed: `databricks <group> list|get|ls|cat|status|validate|logs…`, `--version`, `auth profiles|token`, `current-user me`, and `dbsql` for SQL, piped only to head/tail/grep/jq/wc, no `>` file redirect; for anything else ask the user to run it",
 	},
 ];
 
