@@ -37,7 +37,7 @@ export function sleepWindows(sinceMs: number): Array<[number, number]> {
 	try {
 		log = process.env.SLOW_CALLS_PMSET_LOG
 			? readFileSync(process.env.SLOW_CALLS_PMSET_LOG, "utf8")
-			: execFileSync("pmset", ["-g", "log"], { encoding: "utf8", maxBuffer: 128 << 20 });
+			: execFileSync("pmset", ["-g", "log"], { encoding: "utf8", maxBuffer: 128 << 20, timeout: 15_000 });
 	} catch {
 		return [];
 	}
